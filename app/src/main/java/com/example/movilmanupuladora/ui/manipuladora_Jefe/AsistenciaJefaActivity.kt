@@ -53,9 +53,17 @@ class AsistenciaJefaActivity : AppCompatActivity() {
     private var idAsistenciaPrimariaTarde: Int? = null
     private var idAsistenciaSecundariaTarde: Int? = null
 
-    // IDs de grado en el backend
-    private var idGradoPrimaria: Int = 16
-    private var idGradoSecundaria: Int = 19
+    // IDs de grado en el backend (fallback por nivel y mapa exacto por grado individual)
+    private var idGradoPrimaria: Int = 15
+    private var idGradoSecundaria: Int = 11
+    private val mapaGradoKeyAId = mutableMapOf(
+        "jar" to 20, "p1" to 15, "p2" to 9, "p3" to 19, "p4" to 16, "p5" to 13,
+        "s6" to 11, "s7" to 21, "s8" to 22, "s9" to 23, "s10" to 24, "s11" to 25
+    )
+    private val idAsistenciaPorGradoId = mutableMapOf<Int, Int>()
+
+    private val CLAVES_PRIMARIA = listOf("jar", "p1", "p2", "p3", "p4", "p5")
+    private val CLAVES_SECUNDARIA = listOf("s6", "s7", "s8", "s9", "s10", "s11")
 
     // Gramajes PAE oficiales (kg por ración)
     private val GRAMAJE_KG_JARDIN = 0.15
@@ -166,61 +174,94 @@ class AsistenciaJefaActivity : AppCompatActivity() {
                     secundariaTarde = 0
                 }
 
-                // 2. Identificar IDs de grados válidos del catálogo en el backend
+                // 2. Identificar IDs de grados válidos del catálogo en el backend (por cada grado individual)
                 val gradosRes = asistenciaRepository.obtenerGrados()
                 if (gradosRes.isSuccessful && !gradosRes.body().isNullOrEmpty()) {
                     val grados = gradosRes.body()!!
                     val idsDisponibles = grados.mapNotNull { it.obtenerIdReal() }
-                    idGradoPrimaria = grados.find {
-                        val n = it.obtenerNombreReal()
-                        n.contains("primaria", ignoreCase = true) ||
-                            n.contains("primero", ignoreCase = true) ||
-                            n.contains("transicion", ignoreCase = true) ||
-                            n.contains("jardin", ignoreCase = true)
-                    }?.obtenerIdReal()
-                        ?: (if (idsDisponibles.contains(16)) 16 else idsDisponibles.firstOrNull() ?: 16)
 
-                    idGradoSecundaria = grados.find {
-                        val n = it.obtenerNombreReal()
-                        n.contains("secundaria", ignoreCase = true) ||
-                            n.contains("sexto", ignoreCase = true) ||
-                            n.contains("septimo", ignoreCase = true) ||
-                            n.contains("media", ignoreCase = true)
-                    }?.obtenerIdReal()
-                        ?: (if (idsDisponibles.contains(19)) 19 else idsDisponibles.lastOrNull() ?: idGradoPrimaria)
+                    fun normalizarGrado(s: String): String {
+                        return java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+                            .replace("\\p{InCombiningDiacriticalMarks}+".toRegex(), "")
+                            .lowercase().trim()
+                    }
+                    for (g in grados) {
+                        val gid = g.obtenerIdReal() ?: continue
+                        val nom = normalizarGrado(g.obtenerNombreReal())
+                        val key = when {
+                            nom.contains("preescolar") || nom.contains("jardin") || nom.contains("transicion") -> "jar"
+                            nom.contains("primero") || nom == "1" || nom == "1°" -> "p1"
+                            nom.contains("segundo") || nom == "2" || nom == "2°" -> "p2"
+                            nom.contains("tercero") || nom == "3" || nom == "3°" -> "p3"
+                            nom.contains("cuarto") || nom == "4" || nom == "4°" -> "p4"
+                            nom.contains("quinto") || nom == "5" || nom == "5°" -> "p5"
+                            nom.contains("sexto") || nom == "6" || nom == "6°" -> "s6"
+                            nom.contains("septimo") || nom == "7" || nom == "7°" -> "s7"
+                            nom.contains("octavo") || nom == "8" || nom == "8°" -> "s8"
+                            nom.contains("noveno") || nom == "9" || nom == "9°" -> "s9"
+                            nom.contains("decimo") || nom == "10" || nom == "10°" -> "s10"
+                            nom.contains("once") || nom == "11" || nom == "11°" -> "s11"
+                            else -> null
+                        }
+                        if (key != null) mapaGradoKeyAId[key] = gid
+                    }
+
+                    idGradoPrimaria = mapaGradoKeyAId["p1"]
+                        ?: (if (idsDisponibles.contains(15)) 15 else idsDisponibles.firstOrNull() ?: 15)
+                    idGradoSecundaria = mapaGradoKeyAId["s6"]
+                        ?: (if (idsDisponibles.contains(11)) 11 else idsDisponibles.lastOrNull() ?: idGradoPrimaria)
                 }
 
-                // 3. Obtener asistencias de la fecha seleccionada del backend
+                // 3. Obtener asistencias de la fecha seleccionada del backend (filtrando por usuario actual)
                 val res = asistenciaRepository.obtenerAsistencias()
                 if (res.isSuccessful && res.body() != null) {
                     val lista = res.body()!!
-                    val registrosFecha = lista.filter { it.fecha.trim().startsWith(fechaHoy) }
-
-                    val regPrimaria = registrosFecha
-                        .filter { it.obtenerIdGradoReal() == idGradoPrimaria || it.obtenerIdGradoReal() == 16 }
-                        .maxByOrNull { it.obtenerIdReal() ?: 0 }
-
-                    val regSecundaria = registrosFecha
-                        .filter {
-                            (it.obtenerIdGradoReal() == idGradoSecundaria || it.obtenerIdGradoReal() == 19) &&
-                                it.obtenerIdReal() != regPrimaria?.obtenerIdReal()
+                    val userIdActual = sessionManager.getUserId()
+                    val registrosFechaTodos = lista.filter { it.fecha.trim().startsWith(fechaHoy) }
+                    val registrosFecha = if (userIdActual > 0) {
+                        val propios = registrosFechaTodos.filter {
+                            (it.idUsuarioManipuladora ?: it.usuarioManipuladora) == userIdActual
                         }
-                        .maxByOrNull { it.obtenerIdReal() ?: 0 }
-
-                    if (regPrimaria != null) {
-                        primariaManana = regPrimaria.ninosPresentes
-                        idAsistenciaPrimariaManana = regPrimaria.obtenerIdReal()
-                    }
-                    if (regSecundaria != null) {
-                        secundariaManana = regSecundaria.ninosPresentes
-                        idAsistenciaSecundariaManana = regSecundaria.obtenerIdReal()
+                        propios
+                    } else {
+                        registrosFechaTodos
                     }
 
-                    if (regPrimaria == null && regSecundaria == null && registrosFecha.isNotEmpty()) {
-                        val regLegacy = registrosFecha.maxByOrNull { it.obtenerIdReal() ?: 0 }!!
-                        val total = regLegacy.ninosPresentes
-                        primariaManana = (total * 0.6).toInt()
-                        secundariaManana = total - primariaManana
+                    idAsistenciaPorGradoId.clear()
+                    val idAKey = mapaGradoKeyAId.entries.associate { (k, v) -> v to k }
+                    val ultimosPorGrado = registrosFecha
+                        .groupBy { it.obtenerIdGradoReal() }
+                        .mapValues { (_, items) -> items.maxByOrNull { it.obtenerIdReal() ?: 0 }!! }
+
+                    if (ultimosPorGrado.isNotEmpty()) {
+                        val detalleReconstruido = mutableMapOf<String, String>()
+                        var sumPrim = 0
+                        var sumSec = 0
+                        for ((gid, reg) in ultimosPorGrado) {
+                            reg.obtenerIdReal()?.let { idAsistenciaPorGradoId[gid] = it }
+                            val key = idAKey[gid]
+                            if (key != null) {
+                                if (reg.ninosPresentes > 0) detalleReconstruido[key] = reg.ninosPresentes.toString()
+                                if (key in CLAVES_PRIMARIA) sumPrim += reg.ninosPresentes
+                                else if (key in CLAVES_SECUNDARIA) sumSec += reg.ninosPresentes
+                            } else {
+                                sumPrim += reg.ninosPresentes
+                            }
+                        }
+
+                        primariaManana = sumPrim
+                        secundariaManana = sumSec
+                        idAsistenciaPrimariaManana = idAsistenciaPorGradoId[idGradoPrimaria]
+                        idAsistenciaSecundariaManana = idAsistenciaPorGradoId[idGradoSecundaria]
+
+                        if (detalleReconstruido.isNotEmpty()) {
+                            val existenteLocal = AsistenciaManager.obtenerDetalleGradosFecha(this@AsistenciaJefaActivity, fechaHoy)
+                            val sumaLocal = existenteLocal.values.sumOf { it.toIntOrNull() ?: 0 }
+                            // Solo sobreescribir detalle local si backend tiene desglose multi-grado o no había detalle local
+                            if (detalleReconstruido.size > 2 || sumaLocal == 0) {
+                                AsistenciaManager.guardarDetalleGradosFecha(this@AsistenciaJefaActivity, fechaHoy, detalleReconstruido)
+                            }
+                        }
                     }
 
                     val totalCalculado = primariaManana + secundariaManana
@@ -530,19 +571,24 @@ class AsistenciaJefaActivity : AppCompatActivity() {
             )
             AsistenciaManager.guardarDetalleGradosFecha(this@AsistenciaJefaActivity, fechaHoy, mapaDetalle)
 
+            val detalleInt = mapOf(
+                "jar" to jar, "p1" to p1, "p2" to p2, "p3" to p3, "p4" to p4, "p5" to p5,
+                "s6" to s6, "s7" to s7, "s8" to s8, "s9" to s9, "s10" to s10, "s11" to s11
+            )
+
             if (total == 0) {
                 AlertDialog.Builder(this)
                     .setTitle("Sin asistencia registrada")
                     .setMessage("Todos los campos están en 0. ¿Deseas registrar este día sin estudiantes?")
                     .setPositiveButton("Sí, guardar 0") { _, _ ->
-                        guardarAsistenciaEnBackend(0, 0, 0, dialog, btnGuardar)
+                        guardarAsistenciaEnBackend(0, 0, 0, dialog, btnGuardar, detalleInt)
                     }
                     .setNegativeButton("Cancelar", null)
                     .show()
                 return@setOnClickListener
             }
 
-            guardarAsistenciaEnBackend(totalPrimaria, totalSecundaria, total, dialog, btnGuardar)
+            guardarAsistenciaEnBackend(totalPrimaria, totalSecundaria, total, dialog, btnGuardar, detalleInt)
         }
 
         dialog.show()
@@ -558,7 +604,8 @@ class AsistenciaJefaActivity : AppCompatActivity() {
         totalSecundaria: Int,
         total: Int,
         dialog: AlertDialog? = null,
-        btnGuardarModal: Button? = null
+        btnGuardarModal: Button? = null,
+        detallePorGrado: Map<String, Int>? = null
     ) {
         btnGuardarModal?.isEnabled = false
         btnGuardarModal?.text = "Guardando..."
@@ -582,6 +629,10 @@ class AsistenciaJefaActivity : AppCompatActivity() {
         }
         actualizarDatosAsistencia()
 
+        val detalleEfectivo = detallePorGrado ?: AsistenciaManager
+            .obtenerDetalleGradosFecha(this@AsistenciaJefaActivity, fechaHoy)
+            .mapValues { it.value.toIntOrNull() ?: 0 }
+
         lifecycleScope.launch {
             var errorServidor: String? = null
             try {
@@ -596,44 +647,71 @@ class AsistenciaJefaActivity : AppCompatActivity() {
                     )
                 }
 
-                // 3. Persistir en la tabla de asistencia diaria del backend para fechaHoy
+                // 3. Persistir por grado individual en /api/asistencia-diaria/ para que el supervisor y planillas lo consuman
                 sessionManager.fetchAuthToken()
                 val userId = sessionManager.getUserId().takeIf { it > 0 } ?: 19
-                val idP = if (jornadaActual == "MANANA") idAsistenciaPrimariaManana else idAsistenciaPrimariaTarde
-                val idS = if (jornadaActual == "MANANA") idAsistenciaSecundariaManana else idAsistenciaSecundariaTarde
+                val tieneDesglosePorGrado = detalleEfectivo.values.any { it > 0 } || idAsistenciaPorGradoId.isNotEmpty()
 
-                val resP = asistenciaRepository.guardarAsistenciaLimpia(
-                    idExistente = idP,
-                    idGrado = idGradoPrimaria,
-                    fecha = fechaHoy,
-                    ninosPresentes = totalPrimaria,
-                    idUsuario = userId
-                )
-                if (resP.isSuccessful && resP.body() != null) {
-                    val nuevoId = resP.body()!!.obtenerIdReal()
-                    if (jornadaActual == "MANANA") idAsistenciaPrimariaManana = nuevoId
-                    else idAsistenciaPrimariaTarde = nuevoId
-                } else if (!resP.isSuccessful) {
-                    val err = try { resP.errorBody()?.string() } catch (_: Exception) { null }
-                    errorServidor = "HTTP ${resP.code()}: ${err ?: "Error guardando Primaria"}"
-                    android.util.Log.e("AsistenciaJefa", "Error Primaria: $errorServidor")
-                }
+                if (tieneDesglosePorGrado) {
+                    val todasClaves = CLAVES_PRIMARIA + CLAVES_SECUNDARIA
+                    for (clave in todasClaves) {
+                        val idGrado = mapaGradoKeyAId[clave] ?: continue
+                        val cant = detalleEfectivo[clave] ?: 0
+                        val idExist = idAsistenciaPorGradoId[idGrado]
+                        if (cant > 0 || idExist != null) {
+                            val resG = asistenciaRepository.guardarAsistenciaLimpia(
+                                idExistente = idExist,
+                                idGrado = idGrado,
+                                fecha = fechaHoy,
+                                ninosPresentes = cant,
+                                idUsuario = userId
+                            )
+                            if (resG.isSuccessful && resG.body() != null) {
+                                resG.body()!!.obtenerIdReal()?.let { idAsistenciaPorGradoId[idGrado] = it }
+                            } else if (!resG.isSuccessful) {
+                                val err = try { resG.errorBody()?.string() } catch (_: Exception) { null }
+                                errorServidor = "HTTP ${resG.code()}: ${err ?: "Error guardando grado $clave"}"
+                                android.util.Log.e("AsistenciaJefa", "Error grado $clave: $errorServidor")
+                            }
+                        }
+                    }
+                } else {
+                    val idP = if (jornadaActual == "MANANA") idAsistenciaPrimariaManana else idAsistenciaPrimariaTarde
+                    val idS = if (jornadaActual == "MANANA") idAsistenciaSecundariaManana else idAsistenciaSecundariaTarde
 
-                val resS = asistenciaRepository.guardarAsistenciaLimpia(
-                    idExistente = idS,
-                    idGrado = idGradoSecundaria,
-                    fecha = fechaHoy,
-                    ninosPresentes = totalSecundaria,
-                    idUsuario = userId
-                )
-                if (resS.isSuccessful && resS.body() != null) {
-                    val nuevoId = resS.body()!!.obtenerIdReal()
-                    if (jornadaActual == "MANANA") idAsistenciaSecundariaManana = nuevoId
-                    else idAsistenciaSecundariaTarde = nuevoId
-                } else if (!resS.isSuccessful) {
-                    val err = try { resS.errorBody()?.string() } catch (_: Exception) { null }
-                    errorServidor = "HTTP ${resS.code()}: ${err ?: "Error guardando Secundaria"}"
-                    android.util.Log.e("AsistenciaJefa", "Error Secundaria: $errorServidor")
+                    val resP = asistenciaRepository.guardarAsistenciaLimpia(
+                        idExistente = idP,
+                        idGrado = idGradoPrimaria,
+                        fecha = fechaHoy,
+                        ninosPresentes = totalPrimaria,
+                        idUsuario = userId
+                    )
+                    if (resP.isSuccessful && resP.body() != null) {
+                        val nuevoId = resP.body()!!.obtenerIdReal()
+                        if (jornadaActual == "MANANA") idAsistenciaPrimariaManana = nuevoId
+                        else idAsistenciaPrimariaTarde = nuevoId
+                    } else if (!resP.isSuccessful) {
+                        val err = try { resP.errorBody()?.string() } catch (_: Exception) { null }
+                        errorServidor = "HTTP ${resP.code()}: ${err ?: "Error guardando Primaria"}"
+                        android.util.Log.e("AsistenciaJefa", "Error Primaria: $errorServidor")
+                    }
+
+                    val resS = asistenciaRepository.guardarAsistenciaLimpia(
+                        idExistente = idS,
+                        idGrado = idGradoSecundaria,
+                        fecha = fechaHoy,
+                        ninosPresentes = totalSecundaria,
+                        idUsuario = userId
+                    )
+                    if (resS.isSuccessful && resS.body() != null) {
+                        val nuevoId = resS.body()!!.obtenerIdReal()
+                        if (jornadaActual == "MANANA") idAsistenciaSecundariaManana = nuevoId
+                        else idAsistenciaSecundariaTarde = nuevoId
+                    } else if (!resS.isSuccessful) {
+                        val err = try { resS.errorBody()?.string() } catch (_: Exception) { null }
+                        errorServidor = "HTTP ${resS.code()}: ${err ?: "Error guardando Secundaria"}"
+                        android.util.Log.e("AsistenciaJefa", "Error Secundaria: $errorServidor")
+                    }
                 }
 
                 dialog?.dismiss()
