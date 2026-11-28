@@ -189,10 +189,10 @@ interface ApiService {
             Response<List<pasos_preparacion>>
 
     // Menús
-    @GET("menus/")
+    @GET("menus/?page_size=500")
     suspend fun obtenerMenus(): Response<List<menus>>
 
-    @GET("menus/")
+    @GET("menus/?page_size=500")
     suspend fun obtenerMenusRaw(): Response<com.google.gson.JsonElement>
 
     @POST("menus/")
@@ -207,7 +207,7 @@ interface ApiService {
     ): Response<com.google.gson.JsonElement>
 
     // Asistencia diaria
-    @GET("asistencia-diaria/")
+    @GET("asistencia-diaria/?page_size=500")
     suspend fun obtenerAsistenciaDiaria():
             Response<List<com.example.movilmanupuladora.data.model.AsistenciaDiaria>>
 

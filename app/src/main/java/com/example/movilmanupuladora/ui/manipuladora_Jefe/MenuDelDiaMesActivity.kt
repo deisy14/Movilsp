@@ -402,22 +402,34 @@ class MenuDelDiaMesActivity : AppCompatActivity() {
 
     private fun actualizarAsistenciaDiaUI(fechaClave: String) {
         binding.cardAsistenciaDia.visibility = View.VISIBLE
-        val registrosFecha = asistenciasBackend.filter { it.fecha.trim().startsWith(fechaClave) }
-        val hoyClave = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Calendar.getInstance().time)
+        val userIdActual = sessionManager.getUserId()
+        val registrosFechaTodos = asistenciasBackend.filter { it.fecha.trim().startsWith(fechaClave) }
+        val registrosFecha = if (userIdActual > 0) {
+            registrosFechaTodos.filter { (it.idUsuarioManipuladora ?: it.usuarioManipuladora) == userIdActual }
+        } else {
+            registrosFechaTodos
+        }
 
         if (registrosFecha.isNotEmpty()) {
-            val regPrimaria = registrosFecha.filter { it.obtenerIdGradoReal() == 16 }.maxByOrNull { it.obtenerIdReal() ?: 0 }
-            val regSecundaria = registrosFecha.filter { it.obtenerIdGradoReal() == 19 }.maxByOrNull { it.obtenerIdReal() ?: 0 }
-            val total = if (regPrimaria != null || regSecundaria != null) {
-                (regPrimaria?.ninosPresentes ?: 0) + (regSecundaria?.ninosPresentes ?: 0)
-            } else {
-                registrosFecha.sumOf { it.ninosPresentes }
+            val porGrado = registrosFecha
+                .groupBy { it.obtenerIdGradoReal() }
+                .mapValues { (_, items) -> items.maxByOrNull { it.obtenerIdReal() ?: 0 }!! }
+            val idsPrimaria = setOf(20, 15, 9, 19, 16, 13)
+            val idsSecundaria = setOf(11, 21, 22, 23, 24, 25)
+            var prim = 0
+            var sec = 0
+            for ((gid, reg) in porGrado) {
+                if (gid in idsSecundaria) sec += reg.ninosPresentes
+                else if (gid in idsPrimaria) prim += reg.ninosPresentes
+                else prim += reg.ninosPresentes
             }
-            binding.txtTotalAsistenciaDia.text = "Editar"
-            binding.txtDetalleGradosAsistenciaDia.text = if (regPrimaria != null || regSecundaria != null) {
-                "$total niños • Prim: ${regPrimaria?.ninosPresentes ?: 0} • Sec: ${regSecundaria?.ninosPresentes ?: 0}"
+            val total = prim + sec
+            if (total > 0) {
+                binding.txtTotalAsistenciaDia.text = "Editar"
+                binding.txtDetalleGradosAsistenciaDia.text = "$total niños • Prim: $prim • Sec: $sec"
             } else {
-                "$total estudiantes presentes"
+                binding.txtTotalAsistenciaDia.text = "Registrar"
+                binding.txtDetalleGradosAsistenciaDia.text = "Sin registro de asistencia"
             }
         } else {
             val pFecha = AsistenciaManager.obtenerPrimariaFecha(this, fechaClave)
