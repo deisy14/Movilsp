@@ -55,7 +55,8 @@ class MenuDelDiaMesActivity : AppCompatActivity() {
         val id: Int,
         val nombre: String,
         val componente: String,
-        val imagenRes: Int
+        val imagenRes: Int,
+        val imagenUrl: String? = null
     )
 
     private var platoActualDesayuno: DetallePlatoDia? = null
@@ -160,7 +161,8 @@ class MenuDelDiaMesActivity : AppCompatActivity() {
                         id = p.idPlato,
                         nombre = nom,
                         componente = p.componente ?: "Sopas, Sazón y Proteína estipulada PAE",
-                        imagenRes = img
+                        imagenRes = img,
+                        imagenUrl = p.imagenUrl
                     )
                 )
             }
@@ -852,7 +854,11 @@ class MenuDelDiaMesActivity : AppCompatActivity() {
             val itemBinding = ItemPlatoCatalogoBinding.inflate(layoutInflater, layout, false)
             itemBinding.tvNombrePlatoCatalogo.text = plato.nombre
             itemBinding.tvComponenteCatalogo.text = plato.componente
-            itemBinding.imgPlatoCatalogo.setImageResource(plato.imagenRes)
+            com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(
+                itemBinding.imgPlatoCatalogo,
+                plato.imagenUrl,
+                plato.imagenRes
+            )
 
             when {
                 esActual -> {

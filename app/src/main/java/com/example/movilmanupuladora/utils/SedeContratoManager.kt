@@ -523,8 +523,42 @@ object SedeContratoManager {
                 prefs.edit().putStringSet(claveJornadasSede, jornadasEncontradas).apply()
             } else if (setNombres.isNotEmpty()) {
                 val jInferidas = mutableSetOf<String>()
-                if (setNombres.contains("Desayuno") || setNombres.contains("Almuerzo")) jInferidas.add("Mañana")
-                if (setNombres.contains("Merienda")) jInferidas.add("Tarde")
+                try {
+                    val secRes = RetrofitClient.apiService.obtenerSeccionesMenu()
+                    val jorRes = RetrofitClient.apiService.obtenerJornadasRaw()
+                    if (secRes.isSuccessful && jorRes.isSuccessful && jorRes.body() != null) {
+                        val mapaJornadas = mutableMapOf<Int, String>()
+                        val rootJ = jorRes.body()
+                        val jArray = when {
+                            rootJ?.isJsonArray == true -> rootJ.asJsonArray
+                            rootJ?.isJsonObject == true && rootJ.asJsonObject.has("results") -> rootJ.asJsonObject.getAsJsonArray("results")
+                            else -> null
+                        }
+                        if (jArray != null) {
+                            for (jEl in jArray) {
+                                if (!jEl.isJsonObject) continue
+                                val jo = jEl.asJsonObject
+                                val idJ = leerIntSeguro(jo, "id_jornada", "id")
+                                val nomJ = leerStringSeguro(jo, "nombre_jornada", "nombre").lowercase()
+                                if (idJ > 0) {
+                                    if (nomJ.contains("mañan") || nomJ.contains("manan")) mapaJornadas[idJ] = "Mañana"
+                                    else if (nomJ.contains("tard")) mapaJornadas[idJ] = "Tarde"
+                                }
+                            }
+                        }
+                        for (sec in secRes.body().orEmpty()) {
+                            val secNorm = normalizarNombreSeccion(sec.idSeccion, sec.nombreSeccion)
+                            if (secNorm != null && setNombres.contains(secNorm)) {
+                                mapaJornadas[sec.idJornada]?.let { jInferidas.add(it) }
+                            }
+                        }
+                    }
+                } catch (_: Exception) { }
+
+                if (jInferidas.isEmpty()) {
+                    if (setNombres.contains("Desayuno")) jInferidas.add("Mañana")
+                    if (setNombres.contains("Almuerzo") || setNombres.contains("Merienda")) jInferidas.add("Tarde")
+                }
                 if (jInferidas.isNotEmpty()) {
                     prefs.edit().putStringSet(claveJornadasSede, jInferidas).apply()
                 }

@@ -78,7 +78,7 @@ class SignatureView @JvmOverloads constructor(
         val canvas = Canvas(bitmap)
         canvas.drawColor(Color.WHITE)
         draw(canvas)
-        val maxW = 480
+        val maxW = 360
         val exportBitmap = if (width > maxW) {
             val scaledH = ((height.toFloat() / width.toFloat()) * maxW).toInt().coerceAtLeast(1)
             Bitmap.createScaledBitmap(bitmap, maxW, scaledH, true)
@@ -86,7 +86,7 @@ class SignatureView @JvmOverloads constructor(
             bitmap
         }
         val stream = ByteArrayOutputStream()
-        exportBitmap.compress(Bitmap.CompressFormat.JPEG, 82, stream)
+        exportBitmap.compress(Bitmap.CompressFormat.JPEG, 65, stream)
         if (exportBitmap !== bitmap) exportBitmap.recycle()
         bitmap.recycle()
         return stream.toByteArray()

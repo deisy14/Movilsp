@@ -205,6 +205,9 @@ data class DescontarInventarioRequest(
     @SerializedName("nombre_plato")
     val nombrePlato: String = "",
 
+    @SerializedName("nombre_preparacion")
+    val nombrePreparacion: String = "",
+
     @SerializedName("ninos_presentes")
     val ninosPresentes: Int = 200,
 

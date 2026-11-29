@@ -173,7 +173,11 @@ class TodosLosPlatosActivity : AppCompatActivity() {
         } else {
             MenuPaeCatalog.obtenerImagenPorNombre(plato.nombrePlato ?: plato.componente)
         }
-        dialogBinding.imgPlatoModal.setImageResource(imgRes)
+        com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(
+            dialogBinding.imgPlatoModal,
+            plato.imagenUrl,
+            imgRes
+        )
 
         // Ocultar botones redundantes; dejar configurar este plato para el día al final
         dialogBinding.btnVerComponentesModal.visibility = View.GONE

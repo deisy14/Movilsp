@@ -33,7 +33,12 @@ class MenuDisponibleAdapter(
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val plato = listaPlatos[position]
-        holder.binding.imgPlatoDisponible.setImageResource(plato.imagen)
+        val fallback = if (plato.imagen != 0) plato.imagen else R.drawable.bg_placeholder_plato_ia
+        com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(
+            holder.binding.imgPlatoDisponible,
+            plato.imagenUrl,
+            fallback
+        )
         holder.binding.txtNombrePlatoDisponible.text = plato.nombre
 
         val esEsteServicio = platoSeleccionadoActual != null &&

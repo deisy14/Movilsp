@@ -100,7 +100,7 @@ interface ApiService {
     ): Response<DetallePlato>
 
     // Inventario
-    @GET("inventario/")
+    @GET("inventario/?page_size=500")
     suspend fun obtenerInventario(): Response<List<inventario>>
 
     @POST("inventario/")
@@ -175,10 +175,10 @@ interface ApiService {
     suspend fun obtenerGrados(): Response<List<grados>>
 
     // Gramajes
-    @GET("gramajes/")
+    @GET("gramage/?page_size=500")
     suspend fun obtenerGramajes(): Response<List<gramaje>>
 
-    @POST("gramajes/")
+    @POST("gramage/")
     suspend fun crearGramaje(
         @Body gramajeData: gramaje
     ): Response<gramaje>

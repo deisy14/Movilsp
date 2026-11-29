@@ -26,7 +26,32 @@ object ManipuladorasManager {
     private var ultimaSedeCargadaId: Int? = null
     private var ultimaSedeCargadaNombre: String? = null
 
-    fun obtenerManipuladoras(): List<Manipuladora> = listaManipuladoras.toList()
+    fun obtenerManipuladoras(): List<Manipuladora> {
+        if (listaManipuladoras.isEmpty()) {
+            runCatching { cargarDesdeCache(com.example.movilmanupuladora.SiraeApp.instance) }
+        }
+        return listaManipuladoras.toList()
+    }
+
+    fun cargarDesdeCache(context: Context) {
+        try {
+            val prefs = context.applicationContext.getSharedPreferences("CACHE_MANIPULADORAS_PAE", Context.MODE_PRIVATE)
+            val json = prefs.getString("equipo_json", null) ?: return
+            val type = object : com.google.gson.reflect.TypeToken<List<Manipuladora>>() {}.type
+            val cached: List<Manipuladora>? = com.google.gson.Gson().fromJson(json, type)
+            if (!cached.isNullOrEmpty() && listaManipuladoras.isEmpty()) {
+                listaManipuladoras.addAll(cached)
+            }
+        } catch (_: Exception) { }
+    }
+
+    private fun guardarEnCache(context: Context?) {
+        val ctx = context ?: runCatching { com.example.movilmanupuladora.SiraeApp.instance }.getOrNull() ?: return
+        try {
+            val prefs = ctx.applicationContext.getSharedPreferences("CACHE_MANIPULADORAS_PAE", Context.MODE_PRIVATE)
+            prefs.edit().putString("equipo_json", com.google.gson.Gson().toJson(listaManipuladoras)).apply()
+        } catch (_: Exception) { }
+    }
 
     private fun normalizarTexto(texto: String?): String {
         if (texto.isNullOrBlank()) return ""
@@ -87,6 +112,9 @@ object ManipuladorasManager {
         val resultado = mutableListOf<Manipuladora>()
 
         val session = context?.let { SessionManager(it) }
+        if (listaManipuladoras.isEmpty() && context != null) {
+            cargarDesdeCache(context)
+        }
         val finalIdSede = idSedeJefa ?: session?.getSedeId()?.takeIf { it > 0 }
         val finalNombreSede = sedeNombreJefa ?: session?.getSedeNombre()
 
@@ -142,6 +170,9 @@ object ManipuladorasManager {
      */
     suspend fun cargarDesdeBackend(context: Context? = null, idSedeJefa: Int? = null, sedeNombreJefa: String? = null) {
         val session = context?.let { SessionManager(it) }
+        if (listaManipuladoras.isEmpty() && context != null) {
+            cargarDesdeCache(context)
+        }
         var idSedeFinal = idSedeJefa ?: session?.getSedeId()?.takeIf { it > 0 }
         var nombreSedeFinal = sedeNombreJefa ?: session?.getSedeNombre()
 
@@ -322,6 +353,7 @@ object ManipuladorasManager {
                         )
                     )
                 }
+                guardarEnCache(context)
             }
         } catch (e: Exception) {
             Log.e("ManipuladorasManager", "Error cargando manipuladoras del backend: ${e.message}")

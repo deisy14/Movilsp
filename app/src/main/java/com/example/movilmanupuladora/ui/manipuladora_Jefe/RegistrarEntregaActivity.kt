@@ -25,7 +25,9 @@ import com.example.movilmanupuladora.databinding.ActivityRegistrarEntregaBinding
 import com.example.movilmanupuladora.utils.SessionManager
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -41,6 +43,7 @@ class RegistrarEntregaActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityRegistrarEntregaBinding
     private lateinit var sessionManager: SessionManager
+    private val bgNotifScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     data class ItemIngredienteVerificar(
         val id: Int,
@@ -489,26 +492,34 @@ class RegistrarEntregaActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             try {
-                for (item in listaIngredientesDespacho) {
-                    item.idEntrega?.let { idEnt ->
-                        try {
-                            RetrofitClient.apiService.confirmarRecepcionEntrega(
-                                idEnt,
-                                ConfirmarRecepcionRequest(
-                                    cantidadRecibida = 0.0,
-                                    cantidadRechazada = item.cantidad,
-                                    motivoRechazo = motivo
-                                )
-                            )
-                        } catch (_: Exception) {}
+                val itemsConId = listaIngredientesDespacho.filter { it.idEntrega != null }
+                coroutineScope {
+                    for (lote in itemsConId.chunked(4)) {
+                        lote.map { item ->
+                            async(Dispatchers.IO) {
+                                try {
+                                    RetrofitClient.apiService.confirmarRecepcionEntrega(
+                                        item.idEntrega!!,
+                                        ConfirmarRecepcionRequest(
+                                            cantidadRecibida = 0.0,
+                                            cantidadRechazada = item.cantidad,
+                                            motivoRechazo = motivo
+                                        )
+                                    )
+                                } catch (_: Exception) {}
+                            }
+                        }.awaitAll()
                     }
                 }
-
-                val tituloBody = "⚠️ Entrega Rechazada en $sedeNombre".toRequestBody("text/plain".toMediaTypeOrNull())
-                val mensajeBody = "La Jefa de Manipuladoras ha rechazado la remisión $numeroRemision. Motivo: $motivo".toRequestBody("text/plain".toMediaTypeOrNull())
-
-                RetrofitClient.apiService.enviarNotificacion(tituloBody, mensajeBody, null)
             } catch (_: Exception) {}
+
+            bgNotifScope.launch {
+                try {
+                    val tituloBody = "⚠️ Entrega Rechazada en $sedeNombre".toRequestBody("text/plain".toMediaTypeOrNull())
+                    val mensajeBody = "La Jefa de Manipuladoras ha rechazado la remisión $numeroRemision. Motivo: $motivo".toRequestBody("text/plain".toMediaTypeOrNull())
+                    RetrofitClient.apiService.enviarNotificacion(tituloBody, mensajeBody, null)
+                } catch (_: Exception) {}
+            }
 
             Toast.makeText(this@RegistrarEntregaActivity, "La entrega ha sido rechazada y el supervisor fue notificado.", Toast.LENGTH_LONG).show()
             finish()
@@ -619,13 +630,14 @@ class RegistrarEntregaActivity : AppCompatActivity() {
                     .forEach { NotificacionesJefaManager.marcarLeida(this@RegistrarEntregaActivity, it.id) }
             } catch (_: Exception) {}
 
-            // 4. CONFIRMACIÓN EN PARALELO EN EL BACKEND (el backend notifica automáticamente a Supervisor y Admin)
+            // 4. CONFIRMACIÓN POR LOTES EN EL BACKEND (el backend notifica automáticamente a Supervisor y Admin)
             sessionManager.fetchAuthToken()
             RetrofitClient.cargarToken(this@RegistrarEntregaActivity)
 
+            val itemsConId = listaIngredientesDespacho.filter { it.idEntrega != null }
             coroutineScope {
-                val tareasRecepcion = listaIngredientesDespacho.mapNotNull { item ->
-                    item.idEntrega?.let { idEnt ->
+                for (lote in itemsConId.chunked(4)) {
+                    lote.map { item ->
                         async(Dispatchers.IO) {
                             try {
                                 val cantRecibida = if (item.verificado) item.cantidad else 0.0
@@ -633,7 +645,7 @@ class RegistrarEntregaActivity : AppCompatActivity() {
                                 val motivoItem = if (!item.verificado) "No verificado por la sede: $obs" else ""
 
                                 RetrofitClient.apiService.confirmarRecepcionEntrega(
-                                    idEnt,
+                                    item.idEntrega!!,
                                     ConfirmarRecepcionRequest(
                                         cantidadRecibida = cantRecibida,
                                         cantidadRechazada = cantRechazada,
@@ -641,35 +653,36 @@ class RegistrarEntregaActivity : AppCompatActivity() {
                                     )
                                 )
                             } catch (e: Exception) {
-                                android.util.Log.e("REGISTRAR_ENTREGA", "Error confirmando entrega $idEnt en backend: ${e.message}")
+                                android.util.Log.e("REGISTRAR_ENTREGA", "Error confirmando entrega ${item.idEntrega} en backend: ${e.message}")
                             }
                         }
-                    }
+                    }.awaitAll()
                 }
-                val tareaNotif = async(Dispatchers.IO) {
-                    // 5. NOTIFICAR AL SUPERVISOR EN PARALELO CON REMISIÓN, NOMBRE DE LA JEFA Y FIRMA COMPACTA
-                    try {
-                        val tituloNotif = "Entrega aceptada: $numeroRemision"
-                        val mensajeNotif = "La remisión $numeroRemision fue aceptada por la manipuladora jefe $nombreJefa ($sedeNombre)."
-                        val tituloBody = tituloNotif.toRequestBody("text/plain".toMediaTypeOrNull())
-                        val mensajeBody = mensajeNotif.toRequestBody("text/plain".toMediaTypeOrNull())
-                        val imagenPart = firmaBytes?.let { bytes ->
-                            val reqFile = bytes.toRequestBody("image/jpeg".toMediaTypeOrNull())
-                            MultipartBody.Part.createFormData(
-                                "imagen",
-                                "firma_${normalizarClaveRemision(numeroRemision)}.jpg",
-                                reqFile
-                            )
-                        }
-                        val resNotif = RetrofitClient.apiService.enviarNotificacion(tituloBody, mensajeBody, imagenPart)
-                        if (!resNotif.isSuccessful && imagenPart != null) {
-                            RetrofitClient.apiService.enviarNotificacion(tituloBody, mensajeBody, null)
-                        }
-                    } catch (e: Exception) {
-                        android.util.Log.e("REGISTRAR_ENTREGA", "Error enviando notificación con firma al supervisor: ${e.message}")
+            }
+
+            // 5. NOTIFICAR AL SUPERVISOR EN SEGUNDO PLANO (Cloudinary + correos sin bloquear la pantalla)
+            val remisionKey = normalizarClaveRemision(numeroRemision)
+            bgNotifScope.launch {
+                try {
+                    val tituloNotif = "Entrega aceptada: $numeroRemision"
+                    val mensajeNotif = "La remisión $numeroRemision fue aceptada por la manipuladora jefe $nombreJefa ($sedeNombre)."
+                    val tituloBody = tituloNotif.toRequestBody("text/plain".toMediaTypeOrNull())
+                    val mensajeBody = mensajeNotif.toRequestBody("text/plain".toMediaTypeOrNull())
+                    val imagenPart = firmaBytes?.let { bytes ->
+                        val reqFile = bytes.toRequestBody("image/jpeg".toMediaTypeOrNull())
+                        MultipartBody.Part.createFormData(
+                            "imagen",
+                            "firma_$remisionKey.jpg",
+                            reqFile
+                        )
                     }
+                    val resNotif = RetrofitClient.apiService.enviarNotificacion(tituloBody, mensajeBody, imagenPart)
+                    if (!resNotif.isSuccessful && imagenPart != null) {
+                        RetrofitClient.apiService.enviarNotificacion(tituloBody, mensajeBody, null)
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.e("REGISTRAR_ENTREGA", "Error enviando notificación con firma al supervisor: ${e.message}")
                 }
-                (tareasRecepcion + tareaNotif).awaitAll()
             }
 
             } finally {

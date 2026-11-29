@@ -269,12 +269,23 @@ class PreparacionActivity : AppCompatActivity() {
                 val response = RetrofitClient.apiService.obtenerPasosPreparacion()
                 if (response.isSuccessful && !response.body().isNullOrEmpty()) {
                     val todosPasos = response.body()!!
-                    val pasosBackend = (if (idPlatoLocal > 0) {
+                    val pasosPlato = (if (idPlatoLocal > 0) {
                         todosPasos.filter { it.idPlato == idPlatoLocal }
                     } else {
                         emptyList()
                     }).sortedBy { it.numeroPaso.trim().toIntOrNull() ?: 999 }
-                    mostrarPasos(pasosBackend)
+
+                    val compBuscado = normalizarTexto(componenteAsignado.orEmpty())
+                    val pasosFiltrados = if (compBuscado.isNotEmpty()) {
+                        val coincidentes = pasosPlato.filter { paso ->
+                            val compPaso = normalizarTexto(extraerComponenteDePaso(paso).orEmpty())
+                            compPaso.isNotEmpty() && (compPaso == compBuscado || compPaso.contains(compBuscado) || compBuscado.contains(compPaso))
+                        }
+                        coincidentes.ifEmpty { pasosPlato }
+                    } else {
+                        pasosPlato
+                    }
+                    mostrarPasos(pasosFiltrados)
                 } else {
                     mostrarPasos(emptyList())
                 }
@@ -282,6 +293,18 @@ class PreparacionActivity : AppCompatActivity() {
                 mostrarPasos(emptyList())
             }
         }
+    }
+
+    private fun extraerComponenteDePaso(paso: pasos_preparacion): String? {
+        paso.componente?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        val match = Regex("^\\[([^\\]]+)\\]").find(paso.descripcionPaso.trim())
+        return match?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun normalizarTexto(texto: String): String {
+        val sinTildes = java.text.Normalizer.normalize(texto, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+        return sinTildes.lowercase().trim()
     }
 
     private fun mostrarPasos(pasos: List<pasos_preparacion>) {
@@ -305,7 +328,7 @@ class PreparacionActivity : AppCompatActivity() {
                 false
             )
 
-            itemBinding.tvNumeroPaso.text = paso.numeroPaso.ifBlank { "${index + 1}" }
+            itemBinding.tvNumeroPaso.text = "${index + 1}"
 
             val descOriginal = paso.descripcionPaso.replaceFirst(Regex("^\\[[^\\]]+\\]\\s*"), "")
             val partes = descOriginal.split(":", limit = 2)
@@ -407,6 +430,15 @@ class PreparacionActivity : AppCompatActivity() {
             correo = miCorreo
         )
         actualizarVistaEstado(nuevoEstado)
+        if (nuevoEstado == PreparacionEstadoManager.ESTADO_FINALIZADA) {
+            val platoNom = sessionMgr.getPlatoJefa(this)
+            lifecycleScope.launch {
+                com.example.movilmanupuladora.utils.PreparacionSyncManager.actualizarEstadoEnBackend(this@PreparacionActivity, nuevoEstado, comp)
+                if (platoNom.isNotBlank()) {
+                    com.example.movilmanupuladora.utils.PreparacionSyncManager.descontarInventarioPorFinalizacion(this@PreparacionActivity, platoNom, comp)
+                }
+            }
+        }
         Toast.makeText(this, "Estado actualizado a: $nuevoEstado", Toast.LENGTH_SHORT).show()
     }
 
@@ -426,6 +458,15 @@ class PreparacionActivity : AppCompatActivity() {
             correo = miCorreo
         )
         actualizarVistaEstado(nuevoEstado)
+        if (nuevoEstado == PreparacionEstadoManager.ESTADO_FINALIZADA) {
+            val platoNom = sessionMgr.getPlatoJefa(this)
+            lifecycleScope.launch {
+                com.example.movilmanupuladora.utils.PreparacionSyncManager.actualizarEstadoEnBackend(this@PreparacionActivity, nuevoEstado, comp)
+                if (platoNom.isNotBlank()) {
+                    com.example.movilmanupuladora.utils.PreparacionSyncManager.descontarInventarioPorFinalizacion(this@PreparacionActivity, platoNom, comp)
+                }
+            }
+        }
         Toast.makeText(this, "Estado actualizado a: $nuevoEstado", Toast.LENGTH_SHORT).show()
     }
 }
