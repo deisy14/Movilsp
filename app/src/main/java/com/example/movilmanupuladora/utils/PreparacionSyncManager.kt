@@ -1149,8 +1149,10 @@ object PreparacionSyncManager {
 
     /**
      * Descuenta del inventario los ingredientes requeridos cuando un componente
-     * o plato es marcado como FINALIZADO.
-     * Si no se finaliza (ej. no hubo clases ese día), no se descuenta nada del inventario.
+     * o plato es marcado como FINALIZADO, usando la fórmula real por grado:
+     *   Σ (niños_presentes_del_grado × gramaje_oficial_del_grado)
+     * y registrando la salida formal en /api/ia/descontar-inventario/ (Inventario + SalidaInventario)
+     * para que se refleje automáticamente en el Kárdex de las planillas.
      */
     suspend fun descontarInventarioPorFinalizacion(
         context: Context,
@@ -1158,91 +1160,200 @@ object PreparacionSyncManager {
         componente: String? = null
     ): Boolean = withContext(Dispatchers.IO) {
         try {
-            val fechaHoy = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-            val deduccionKey = "deduccion_inv_${fechaHoy}_${normalizar(componente ?: nombrePlato)}"
-            val prefs = context.getSharedPreferences("INVENTARIO_DEDUCCIONES", Context.MODE_PRIVATE)
+            SessionManager.getToken(context)
+            val sessionMgr = SessionManager(context)
+            val idSede = SedeContratoManager.resolverIdSedeEfectivo(sessionMgr)
+            if (idSede <= 0) return@withContext false
 
-            // Evitar doble descuento para el mismo componente/plato en el mismo día
-            if (prefs.getBoolean(deduccionKey, false)) {
-                Log.d(TAG, "Inventario ya descontado previamente hoy para: $componente ($nombrePlato)")
+            val fechaHoy = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+            val prefs = context.getSharedPreferences("INVENTARIO_DEDUCCIONES", Context.MODE_PRIVATE)
+            val platoNorm = normalizar(SessionManager.limpiarPrefijoMenu(nombrePlato))
+            val compNorm = normalizar(componente ?: nombrePlato)
+            val deduccionCompKey = "deduccion_comp_${idSede}_${fechaHoy}_${platoNorm}_$compNorm"
+            if (prefs.getBoolean(deduccionCompKey, false)) {
+                Log.d(TAG, "Componente ya descontado hoy: $componente ($nombrePlato)")
                 return@withContext true
             }
 
-            // 1. Obtener número de niños presentes
-            val p = AsistenciaManager.obtenerPrimaria(context)
-            val s = AsistenciaManager.obtenerSecundaria(context)
-            val m = AsistenciaManager.obtenerManana(context)
-            val ninos = (p + s).takeIf { it > 0 } ?: (if (m > 0) m else 50)
+            // 1. Cargar en paralelo: platos (recetas), asistencia diaria, gramajes por grado e inventario de la sede
+            val (platosRes, asistRes, gramajesRes, invRes) = coroutineScope {
+                val pDef = async { runCatching { RetrofitClient.apiService.obtenerPlatos() }.getOrNull() }
+                val aDef = async { runCatching { RetrofitClient.apiService.obtenerAsistenciaDiaria() }.getOrNull() }
+                val gDef = async { runCatching { RetrofitClient.apiService.obtenerGramajes() }.getOrNull() }
+                val iDef = async { runCatching { RetrofitClient.apiService.obtenerInventario() }.getOrNull() }
+                listOf(pDef.await(), aDef.await(), gDef.await(), iDef.await())
+            }
 
-            // 2. Determinar ingredientes a descontar según el componente o receta
-            val compLimpio = (componente ?: nombrePlato).lowercase().trim()
-            val ingredientesConsumo = mutableMapOf<String, Double>()
+            // 2. Obtener asistencia por grado de hoy (priorizando backend, fallback detalle local por grado)
+            val ninosPorGrado = mutableMapOf<Int, Int>()
+            val userId = sessionMgr.getUserId()
+            @Suppress("UNCHECKED_CAST")
+            val listaAsist = (asistRes as? retrofit2.Response<List<com.example.movilmanupuladora.data.model.AsistenciaDiaria>>)?.body().orEmpty()
+            val asistHoy = listaAsist.filter { it.fecha.trim().startsWith(fechaHoy) }
+            val asistPropia = if (userId > 0) {
+                asistHoy.filter { (it.idUsuarioManipuladora ?: it.usuarioManipuladora) == userId }
+                    .ifEmpty { asistHoy }
+            } else asistHoy
 
-            when {
-                compLimpio.contains("arroz") -> {
-                    ingredientesConsumo["arroz"] = (ninos * 0.08).coerceAtLeast(3.0)
-                    ingredientesConsumo["aceite"] = (ninos * 0.015).coerceAtLeast(0.5)
-                }
-                compLimpio.contains("pollo") -> {
-                    ingredientesConsumo["pollo"] = (ninos * 0.12).coerceAtLeast(5.0)
-                    ingredientesConsumo["aceite"] = (ninos * 0.015).coerceAtLeast(0.5)
-                }
-                compLimpio.contains("carne") -> {
-                    ingredientesConsumo["carne"] = (ninos * 0.12).coerceAtLeast(5.0)
-                }
-                compLimpio.contains("huevo") -> {
-                    ingredientesConsumo["huevos"] = ninos.toDouble().coerceAtLeast(10.0)
-                    ingredientesConsumo["aceite"] = (ninos * 0.01).coerceAtLeast(0.3)
-                }
-                compLimpio.contains("frijol") || compLimpio.contains("lenteja") -> {
-                    ingredientesConsumo["frijol"] = (ninos * 0.07).coerceAtLeast(3.0)
-                }
-                compLimpio.contains("leche") || compLimpio.contains("avena") || compLimpio.contains("chocolate") -> {
-                    ingredientesConsumo["leche"] = (ninos * 0.20).coerceAtLeast(8.0)
-                }
-                compLimpio.contains("fruta") || compLimpio.contains("papaya") || compLimpio.contains("mango") || compLimpio.contains("banano") -> {
-                    ingredientesConsumo["fruta"] = ninos.toDouble().coerceAtLeast(15.0)
-                }
-                else -> {
-                    // Descuento estándar proporcional según el componente
-                    ingredientesConsumo[compLimpio] = (ninos * 0.06).coerceAtLeast(2.0)
+            asistPropia.groupBy { it.obtenerIdGradoReal() }.forEach { (idGrado, items) ->
+                val ultimo = items.maxByOrNull { it.obtenerIdReal() ?: 0 }
+                if (ultimo != null && ultimo.ninosPresentes > 0) {
+                    ninosPorGrado[idGrado] = ultimo.ninosPresentes
                 }
             }
 
-            // 3. Consultar inventario del backend y actualizar stock
-            SessionManager.getToken(context)
-            val invRes = RetrofitClient.apiService.obtenerInventario()
-            if (invRes.isSuccessful && !invRes.body().isNullOrEmpty()) {
-                val inventarios = invRes.body()!!
+            if (ninosPorGrado.isEmpty()) {
+                val mapaClaveId = mapOf(
+                    "jar" to 20, "p1" to 15, "p2" to 9, "p3" to 19, "p4" to 16, "p5" to 13,
+                    "s6" to 11, "s7" to 21, "s8" to 22, "s9" to 23, "s10" to 24, "s11" to 25
+                )
+                val detalleLocal = AsistenciaManager.obtenerDetalleGradosFecha(context, fechaHoy)
+                for ((k, v) in detalleLocal) {
+                    val cant = v.toIntOrNull() ?: 0
+                    val gid = mapaClaveId[k]
+                    if (cant > 0 && gid != null) ninosPorGrado[gid] = cant
+                }
+            }
 
-                for ((ingNom, cantConsumida) in ingredientesConsumo) {
-                    val itemInv = inventarios.firstOrNull { inv ->
-                        val n = (inv.nombreIngrediente ?: inv.nombre ?: "").lowercase().trim()
-                        n.isNotEmpty() && (n.contains(ingNom) || ingNom.contains(n))
-                    } ?: inventarios.firstOrNull()
+            if (ninosPorGrado.isEmpty()) {
+                val prim = AsistenciaManager.obtenerPrimariaFecha(context, fechaHoy).takeIf { it > 0 }
+                    ?: AsistenciaManager.obtenerPrimaria(context)
+                val sec = AsistenciaManager.obtenerSecundariaFecha(context, fechaHoy).takeIf { it > 0 }
+                    ?: AsistenciaManager.obtenerSecundaria(context)
+                if (prim > 0) ninosPorGrado[15] = prim
+                if (sec > 0) ninosPorGrado[11] = sec
+            }
 
-                    val idInvReal = itemInv?.obtenerIdReal() ?: 0
-                    if (itemInv != null && idInvReal > 0) {
-                        val cantActual = itemInv.cantidadActual?.toDoubleOrNull() ?: 15.0
-                        val nuevaCant = (cantActual - cantConsumida).coerceAtLeast(0.0)
-                        val payload = itemInv.copy(
-                            cantidadActual = String.format(Locale.US, "%.2f", nuevaCant)
-                        )
-                        try {
-                            RetrofitClient.apiService.actualizarInventario(idInvReal, payload)
-                            Log.d(TAG, "Deducción de inventario exitosa: $ingNom -$cantConsumida -> Quedan $nuevaCant")
-                        } catch (e: Exception) {
-                            Log.w(TAG, "No se pudo actualizar inventario en backend para $ingNom: ${e.message}")
+            val totalNinos = ninosPorGrado.values.sum()
+            if (totalNinos <= 0) {
+                Log.d(TAG, "Sin asistencia registrada hoy ($fechaHoy); no se descuenta inventario.")
+                return@withContext false
+            }
+
+            // 3. Buscar el plato y sus ingredientes de receta
+            @Suppress("UNCHECKED_CAST")
+            val platos = (platosRes as? retrofit2.Response<List<com.example.movilmanupuladora.data.model.PlatoResponse>>)?.body().orEmpty()
+            val nombreLimpio = SessionManager.limpiarPrefijoMenu(nombrePlato).trim().lowercase()
+            val platoObj = platos.firstOrNull {
+                val pn = SessionManager.limpiarPrefijoMenu(it.nombrePlato.orEmpty()).trim().lowercase()
+                pn == nombreLimpio || (pn.length > 4 && (pn.contains(nombreLimpio) || nombreLimpio.contains(pn)))
+            }
+
+            val recetaTodos = platoObj?.recetaComponentes.orEmpty().filter { (it.idIngrediente ?: 0) > 0 }
+            if (recetaTodos.isEmpty()) {
+                Log.w(TAG, "No se encontró receta con ingredientes para '$nombrePlato'.")
+                return@withContext false
+            }
+
+            // Si hay un componente específico, priorizar sus ingredientes coincidentes; si ninguno coincide por nombre, descontar receta completa (protegido contra doble descuento por ingrediente)
+            val tokensComp = normalizar(componente).split("_").filter { it.length >= 4 }
+            val recetaFiltrada = if (tokensComp.isNotEmpty()) {
+                recetaTodos.filter { rc ->
+                    val ingN = normalizar(rc.nombreIngrediente)
+                    tokensComp.any { tok -> ingN.contains(tok) || tok.contains(ingN) }
+                }.ifEmpty { recetaTodos }
+            } else recetaTodos
+
+            // 4. Construir mapa de gramajes activos (id_ingrediente, id_grado) -> gramaje
+            @Suppress("UNCHECKED_CAST")
+            val listaGramajes = (gramajesRes as? retrofit2.Response<List<com.example.movilmanupuladora.data.model.gramaje>>)?.body().orEmpty()
+                .filter { it.estado == null || it.estado.equals("ACTIVO", ignoreCase = true) }
+            val gramajePorIngGrado = mutableMapOf<Pair<Int, Int>, com.example.movilmanupuladora.data.model.gramaje>()
+            val gramajeFallbackPorIng = mutableMapOf<Int, com.example.movilmanupuladora.data.model.gramaje>()
+            for (g in listaGramajes) {
+                if (g.idIngrediente > 0 && g.cantidadGramaje > 0.0) {
+                    if (g.idGrado > 0) gramajePorIngGrado[Pair(g.idIngrediente, g.idGrado)] = g
+                    if (!gramajeFallbackPorIng.containsKey(g.idIngrediente)) gramajeFallbackPorIng[g.idIngrediente] = g
+                }
+            }
+
+            // 5. Mapa de inventario actual de la sede para convertir a la unidad exacta de bodega (kg / L / Und)
+            @Suppress("UNCHECKED_CAST")
+            val inventariosSede = (invRes as? retrofit2.Response<List<com.example.movilmanupuladora.data.model.inventario>>)?.body().orEmpty()
+                .filter { (it.idSede ?: it.sede ?: 0) == idSede }
+            val invPorIng = inventariosSede.associateBy { it.obtenerIdIngredienteReal() ?: -1 }
+
+            // 6. Calcular el total a descontar por cada ingrediente usando asistencia por grado × gramaje por grado
+            val ingredientesReq = mutableListOf<com.example.movilmanupuladora.data.model.IngredienteCalculadoIA>()
+            val clavesIngredientesNuevos = mutableListOf<String>()
+
+            for (rc in recetaFiltrada) {
+                val idIng = rc.idIngrediente ?: continue
+                val ingDeduccionKey = "deduccion_ing_${idSede}_${fechaHoy}_${platoNorm}_$idIng"
+                if (prefs.getBoolean(ingDeduccionKey, false)) continue
+
+                val invItem = invPorIng[idIng]
+                val invUnitId = invItem?.obtenerIdUnidadReal() ?: 1
+                var totalConvertido = 0.0
+
+                var usoGramajePorGrado = false
+                for ((idGrado, cantNinos) in ninosPorGrado) {
+                    val gObj = gramajePorIngGrado[Pair(idIng, idGrado)] ?: gramajeFallbackPorIng[idIng]
+                    if (gObj != null && gObj.cantidadGramaje > 0.0) {
+                        usoGramajePorGrado = true
+                        val abrev = (gObj.abreviaturaUnidadMedida ?: "").lowercase().trim()
+                        val esGramos = abrev == "gr" || abrev == "g" || gObj.idUnidadMedida == 8
+                        val esMl = abrev == "ml" || abrev == "cc" || gObj.idUnidadMedida == 13
+                        val cantBruta = gObj.cantidadGramaje * cantNinos
+                        totalConvertido += when {
+                            esGramos && invUnitId == 1 -> cantBruta / 1000.0 // gr -> kg
+                            esMl && invUnitId == 2 -> cantBruta / 1000.0     // ml -> L
+                            (esGramos || esMl) && invUnitId == 3 -> (rc.cantidad ?: 1.0) * cantNinos // Und
+                            else -> cantBruta
                         }
                     }
                 }
+
+                if (!usoGramajePorGrado) {
+                    val cantBase = rc.cantidad ?: 0.0
+                    val esTotalReceta = rc.baseCantidad.equals("TOTAL_RECETA", ignoreCase = true)
+                    totalConvertido = if (esTotalReceta) cantBase else (cantBase * totalNinos)
+                    if (invUnitId == 1 || invUnitId == 2) {
+                        // Si viene en gramos/ml (> 5 por niño) convertir a kg/L
+                        if (!esTotalReceta && cantBase >= 5.0) totalConvertido /= 1000.0
+                    }
+                }
+
+                if (totalConvertido > 0.0) {
+                    val cantRedondeada = String.format(Locale.US, "%.2f", totalConvertido)
+                    ingredientesReq.add(
+                        com.example.movilmanupuladora.data.model.IngredienteCalculadoIA(
+                            idIngrediente = idIng,
+                            idInventario = invItem?.obtenerIdReal()?.takeIf { it > 0 },
+                            nombreIngrediente = rc.nombreIngrediente ?: invItem?.nombreIngrediente ?: "Ingrediente #$idIng",
+                            cantidadTotalValor = cantRedondeada
+                        )
+                    )
+                    clavesIngredientesNuevos.add(ingDeduccionKey)
+                }
             }
 
-            prefs.edit().putBoolean(deduccionKey, true).apply()
-            Log.d(TAG, "Inventario descontado exitosamente para $componente ($nombrePlato)")
-            true
+            if (ingredientesReq.isEmpty()) {
+                prefs.edit().putBoolean(deduccionCompKey, true).apply()
+                return@withContext true
+            }
+
+            val req = com.example.movilmanupuladora.data.model.DescontarInventarioRequest(
+                idSede = idSede,
+                idPlato = platoObj?.idPlato,
+                nombrePlato = nombrePlato,
+                nombrePreparacion = if (!componente.isNullOrBlank()) "$nombrePlato ($componente)" else nombrePlato,
+                ninosPresentes = totalNinos,
+                ingredientes = ingredientesReq
+            )
+            val respDesc = RetrofitClient.apiService.descontarInventario(req)
+            if (respDesc.isSuccessful) {
+                val ed = prefs.edit().putBoolean(deduccionCompKey, true)
+                for (k in clavesIngredientesNuevos) ed.putBoolean(k, true)
+                ed.apply()
+                Log.d(TAG, "Descuento real por grado registrado en backend (${ingredientesReq.size} ingredientes, $totalNinos niños) para $nombrePlato")
+                return@withContext true
+            } else {
+                Log.w(TAG, "Error descontando inventario en backend HTTP ${respDesc.code()}")
+                return@withContext false
+            }
         } catch (e: Exception) {
-            Log.e(TAG, "Error al descontar inventario: ${e.message}")
+            Log.e(TAG, "Error al descontar inventario por finalización: ${e.message}")
             false
         }
     }

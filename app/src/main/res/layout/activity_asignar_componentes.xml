@@ -166,9 +166,11 @@
 
             <!-- TARJETA DE ASISTENCIA (PORCIONES Y ESTUDIANTES) -->
             <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardAsistencia"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
+                android:visibility="gone"
                 app:cardBackgroundColor="#FFFFFF"
                 app:cardCornerRadius="16dp"
                 app:cardElevation="1dp"
@@ -336,6 +338,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
+                android:visibility="gone"
                 app:cardBackgroundColor="#FFFDF5"
                 app:cardCornerRadius="14dp"
                 app:cardElevation="0dp"
@@ -357,7 +360,7 @@
                         <ImageView
                             android:layout_width="18dp"
                             android:layout_height="18dp"
-                            android:contentDescription="Receta"
+                            android:contentDescription="Preparación paso a paso"
                             android:src="@drawable/ic_book"
                             app:tint="#1E293B" />
 
@@ -366,7 +369,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
                             android:layout_weight="1"
-                            android:text="Receta"
+                            android:text="Preparación paso a paso"
                             android:textColor="#1E293B"
                             android:textSize="14sp"
                             android:textStyle="bold" />
@@ -454,7 +457,7 @@
                     android:backgroundTint="#F4B41F"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:text="✓ Guardar asignación"
+                    android:text="Guardar asignación"
                     android:textAllCaps="false"
                     android:textColor="#1B3317"
                     android:textSize="15sp"

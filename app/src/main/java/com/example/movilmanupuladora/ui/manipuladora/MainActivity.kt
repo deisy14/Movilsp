@@ -59,9 +59,9 @@ class MainActivity : AppCompatActivity() {
     private val platosBaseRespaldo = emptyList<PlatoResponse>()
 
     private val seccionesRespaldo = listOf(
-        SeccionMenu(idSeccion = 1, idJornada = 1, nombreSeccion = "Desayuno"),
-        SeccionMenu(idSeccion = 2, idJornada = 1, nombreSeccion = "Almuerzo"),
-        SeccionMenu(idSeccion = 3, idJornada = 1, nombreSeccion = "Merienda")
+        SeccionMenu(idSeccion = 1, idJornada = 3, nombreSeccion = "Desayuno"),
+        SeccionMenu(idSeccion = 2, idJornada = 5, nombreSeccion = "Almuerzo"),
+        SeccionMenu(idSeccion = 3, idJornada = 5, nombreSeccion = "Merienda")
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {

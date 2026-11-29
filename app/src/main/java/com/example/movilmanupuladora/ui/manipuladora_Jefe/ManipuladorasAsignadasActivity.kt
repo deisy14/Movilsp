@@ -54,14 +54,18 @@ class ManipuladorasAsignadasActivity : AppCompatActivity() {
 
         obtenerDatos()
 
-        // Sincronizar asignaciones y cargar manipuladoras reales desde backend
+        // Renderizar de inmediato desde caché local (0 ms)
+        ManipuladorasManager.cargarDesdeCache(this)
+        cargarManipuladoras()
+        configurarEventos()
+        actualizarInterfaz()
+
+        // Sincronizar asignaciones y manipuladoras reales desde backend en segundo plano
         lifecycleScope.launch {
             try {
                 com.example.movilmanupuladora.utils.PreparacionSyncManager.sincronizarDesdeBackend(this@ManipuladorasAsignadasActivity)
-                ManipuladorasManager.cargarDesdeBackend()
             } catch (_: Exception) { }
             cargarManipuladoras()
-            configurarEventos()
             actualizarInterfaz()
         }
     }
@@ -419,6 +423,13 @@ class ManipuladorasAsignadasActivity : AppCompatActivity() {
                         idUsuario = uid,
                         componente = componente,
                         estado = nuevoEstado
+                    )
+                }
+                if (nuevoEstado == PreparacionEstadoManager.ESTADO_FINALIZADA && nombreMenu.isNotBlank()) {
+                    com.example.movilmanupuladora.utils.PreparacionSyncManager.descontarInventarioPorFinalizacion(
+                        this@ManipuladorasAsignadasActivity,
+                        nombreMenu,
+                        componente
                     )
                 }
             }

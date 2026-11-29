@@ -312,14 +312,105 @@ class InicioJefaActivity : AppCompatActivity() {
         }
     }
 
-    private fun actualizarPlatosVisuales() {
-        val dow = diaSeleccionado.get(Calendar.DAY_OF_WEEK)
-        val esFinDeSemana = dow == Calendar.SATURDAY || dow == Calendar.SUNDAY
-        val calMostrar = (diaSeleccionado.clone() as Calendar).apply {
-            if (dow == Calendar.SATURDAY) add(Calendar.DAY_OF_MONTH, -1)
-            else if (dow == Calendar.SUNDAY) add(Calendar.DAY_OF_MONTH, -2)
+    private fun abrirBottomSheetMiPreparacion() {
+        val misAsignaciones = com.example.movilmanupuladora.utils.PreparacionSyncManager.obtenerMisAsignaciones(this)
+        if (misAsignaciones.isEmpty()) {
+            android.widget.Toast.makeText(
+                this,
+                "Sin preparación",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+            return
         }
-        val fechaClave = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(calMostrar.time)
+
+        val pendientes = misAsignaciones.filter {
+            !it.estado.contains("final", ignoreCase = true) &&
+                !it.estado.contains("complet", ignoreCase = true)
+        }
+
+        if (pendientes.isEmpty()) {
+            android.widget.Toast.makeText(
+                this,
+                "Ya finalizaste todos tus componentes asignados",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        val item = pendientes.first()
+        val fechaClave = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(diaSeleccionado.time)
+        MiPreparacionBottomSheetHelper.mostrar(
+            activity = this,
+            servicio = item.servicio,
+            fechaClave = fechaClave,
+            platoNombre = item.plato,
+            componente = item.componente,
+            yaFinalizado = false
+        )
+    }
+
+    private fun esDiaFinDeSemana(cal: Calendar): Boolean {
+        val dow = cal.get(Calendar.DAY_OF_WEEK)
+        return dow == Calendar.SATURDAY || dow == Calendar.SUNDAY
+    }
+
+    private fun obtenerUltimoDiaConPlatos(calReferencia: Calendar): Pair<String, String> {
+        val fmtClave = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        val probe = calReferencia.clone() as Calendar
+        for (i in 1..7) {
+            probe.add(Calendar.DAY_OF_MONTH, -1)
+            val dow = probe.get(Calendar.DAY_OF_WEEK)
+            if (dow == Calendar.SATURDAY || dow == Calendar.SUNDAY) continue
+            val clave = fmtClave.format(probe.time)
+            val tienePlato = listOf("Desayuno", "Almuerzo", "Merienda").any { serv ->
+                !sessionManager.getPlatoDiaServicio(this, clave, serv).isNullOrBlank()
+            }
+            if (tienePlato) {
+                val nombreDia = when (dow) {
+                    Calendar.MONDAY -> "Lunes"
+                    Calendar.TUESDAY -> "Martes"
+                    Calendar.WEDNESDAY -> "Miércoles"
+                    Calendar.THURSDAY -> "Jueves"
+                    Calendar.FRIDAY -> "Viernes"
+                    else -> "Último día"
+                }
+                return Pair(clave, nombreDia)
+            }
+        }
+        // Respaldo: viernes inmediato anterior
+        val fallback = calReferencia.clone() as Calendar
+        val dow = fallback.get(Calendar.DAY_OF_WEEK)
+        if (dow == Calendar.SATURDAY) fallback.add(Calendar.DAY_OF_MONTH, -1)
+        else if (dow == Calendar.SUNDAY) fallback.add(Calendar.DAY_OF_MONTH, -2)
+        return Pair(fmtClave.format(fallback.time), "Viernes")
+    }
+
+    private fun aplicarEstiloFinDeSemana(esFinDeSemana: Boolean, etiquetaDia: String) {
+        val tarjetas = listOf(binding.cardDesayuno, binding.cardAlmuerzo, binding.cardMerienda)
+        val badges = listOf(binding.badgeEstadoDesayuno, binding.badgeEstadoAlmuerzo, binding.badgeEstadoMerienda)
+
+        if (esFinDeSemana) {
+            tarjetas.forEach {
+                it.alpha = 0.6f
+            }
+            badges.forEach { badge ->
+                badge.text = etiquetaDia
+                badge.setTextColor(Color.parseColor("#64748B"))
+            }
+        } else {
+            tarjetas.forEach {
+                it.alpha = 1.0f
+            }
+        }
+    }
+
+    private fun actualizarPlatosVisuales() {
+        val esFinDeSemana = esDiaFinDeSemana(diaSeleccionado)
+        val (fechaClave, etiquetaUltimoDia) = if (esFinDeSemana) {
+            obtenerUltimoDiaConPlatos(diaSeleccionado)
+        } else {
+            Pair(SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(diaSeleccionado.time), "")
+        }
 
         actualizarTarjetaServicio(
             fechaClave, "Desayuno",
@@ -339,16 +430,7 @@ class InicioJefaActivity : AppCompatActivity() {
 
         val seccionesActivas = SedeContratoManager.obtenerSeccionesActivas(this).ifEmpty { setOf("Desayuno") }
         acomodarTarjetasSegunSecciones(seccionesActivas)
-
-        if (esFinDeSemana) {
-            listOf(binding.cardDesayuno, binding.cardAlmuerzo, binding.cardMerienda).forEach { it.alpha = 0.6f }
-            listOf(binding.badgeEstadoDesayuno, binding.badgeEstadoAlmuerzo, binding.badgeEstadoMerienda).forEach { badge ->
-                badge.text = "Viernes"
-                badge.setTextColor(Color.parseColor("#64748B"))
-            }
-        } else {
-            listOf(binding.cardDesayuno, binding.cardAlmuerzo, binding.cardMerienda).forEach { it.alpha = 1.0f }
-        }
+        aplicarEstiloFinDeSemana(esFinDeSemana, etiquetaUltimoDia)
     }
 
     /**
@@ -451,6 +533,11 @@ class InicioJefaActivity : AppCompatActivity() {
             startActivity(intent)
         }
 
+        // Clic en "Mi preparación" -> Abre BottomSheet con el componente pendiente asignado a la usuaria
+        binding.bannerMiPreparacion.setOnClickListener {
+            abrirBottomSheetMiPreparacion()
+        }
+
         // Clic en "Programar siguiente semana" -> Abre PlanificacionSemanalJefaActivity en la próxima semana
         binding.bannerCalendarioMes.setOnClickListener {
             val intent = Intent(this, PlanificacionSemanalJefaActivity::class.java).apply {
@@ -533,12 +620,13 @@ class InicioJefaActivity : AppCompatActivity() {
         val contenedor = binding.layoutContenedorCardsComida
         val density = resources.displayMetrics.density
 
+        val esFinDeSemana = esDiaFinDeSemana(diaSeleccionado)
         val visibles = tarjetasComida.filter { it.visibility == View.VISIBLE }
         if (visibles.size <= 2) {
             visibles.forEach { card ->
                 card.scaleX = 1f
                 card.scaleY = 1f
-                card.alpha = 1f
+                card.alpha = if (esFinDeSemana) 0.6f else 1f
                 card.elevation = 3f * density
             }
             return
@@ -558,7 +646,8 @@ class InicioJefaActivity : AppCompatActivity() {
             card.pivotY = card.height / 2f
             card.scaleX = escala
             card.scaleY = escala
-            card.alpha = 0.78f + 0.22f * cercania
+            val alphaBase = 0.78f + 0.22f * cercania
+            card.alpha = if (esFinDeSemana) alphaBase * 0.6f else alphaBase
             card.elevation = (1f + 5f * cercania) * density
         }
 

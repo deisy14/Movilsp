@@ -43,6 +43,8 @@ data class PlatoResponse(
     data class PasoPreparacionItem(
         @SerializedName("id")
         val id: Int? = null,
+        @SerializedName("componente")
+        val componente: String? = null,
         @SerializedName("numero_paso")
         val numeroPaso: String? = null,
         @SerializedName("descripcion_paso", alternate = ["descripcion"])

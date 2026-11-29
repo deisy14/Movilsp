@@ -393,6 +393,15 @@ class AsignadasActivity : AppCompatActivity() {
                 estado = siguienteEstado,
                 correo = miCorreo
             )
+            if (siguienteEstado == PreparacionEstadoManager.ESTADO_FINALIZADA) {
+                val platoNom = sessionMgr.getPlatoJefa(this)
+                lifecycleScope.launch {
+                    com.example.movilmanupuladora.utils.PreparacionSyncManager.actualizarEstadoEnBackend(this@AsignadasActivity, siguienteEstado, compAsignado)
+                    if (platoNom.isNotBlank()) {
+                        com.example.movilmanupuladora.utils.PreparacionSyncManager.descontarInventarioPorFinalizacion(this@AsignadasActivity, platoNom, compAsignado)
+                    }
+                }
+            }
 
             configurarEncabezadoYPlato()
             configurarListaOperarias()
@@ -460,6 +469,15 @@ class AsignadasActivity : AppCompatActivity() {
                         estado = nuevoEstado,
                         correo = miCorreo
                     )
+                    if (nuevoEstado == PreparacionEstadoManager.ESTADO_FINALIZADA) {
+                        val platoNom = sessionMgr.getPlatoJefa(this@AsignadasActivity)
+                        lifecycleScope.launch {
+                            com.example.movilmanupuladora.utils.PreparacionSyncManager.actualizarEstadoEnBackend(this@AsignadasActivity, nuevoEstado, componente)
+                            if (platoNom.isNotBlank()) {
+                                com.example.movilmanupuladora.utils.PreparacionSyncManager.descontarInventarioPorFinalizacion(this@AsignadasActivity, platoNom, componente)
+                            }
+                        }
+                    }
                     configurarEncabezadoYPlato()
                     configurarListaOperarias()
                     Toast.makeText(this@AsignadasActivity, "Estado actualizado a: $nuevoEstado", Toast.LENGTH_SHORT).show()

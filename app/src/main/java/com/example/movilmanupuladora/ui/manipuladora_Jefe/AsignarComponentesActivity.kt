@@ -25,6 +25,9 @@ import com.example.movilmanupuladora.utils.PreparacionSyncManager
 import com.example.movilmanupuladora.utils.SedeContratoManager
 import com.example.movilmanupuladora.utils.SessionManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -94,16 +97,25 @@ class AsignarComponentesActivity : AppCompatActivity() {
             NavigationHelperJefa.TabJefa.PREPARACIONES
         )
 
+        // 1. Renderizar de inmediato con los datos y caché locales (0 ms de espera)
+        ManipuladorasManager.cargarDesdeCache(this)
+        aplicarSeccionesPermitidasContrato()
+        cargarAsignacionesGuardadas()
+        cambiarServicio(servicioActual)
+
+        // 2. Sincronizar en paralelo en segundo plano y refrescar al terminar
         lifecycleScope.launch {
-            aplicarSeccionesPermitidasContrato()
             try {
-                SedeContratoManager.sincronizarSeccionesContrato(this@AsignarComponentesActivity, sessionManager.getSedeId())
-                aplicarSeccionesPermitidasContrato()
-                PreparacionSyncManager.sincronizarDesdeBackend(this@AsignarComponentesActivity)
                 val idSede = sessionManager.getSedeId().takeIf { it > 0 }
                 val sedeNombre = sessionManager.getSedeNombre()
-                ManipuladorasManager.cargarDesdeBackend(this@AsignarComponentesActivity, idSede, sedeNombre)
+                coroutineScope {
+                    val t1 = async { runCatching { SedeContratoManager.sincronizarSeccionesContrato(this@AsignarComponentesActivity, sessionManager.getSedeId()) } }
+                    val t2 = async { runCatching { PreparacionSyncManager.sincronizarDesdeBackend(this@AsignarComponentesActivity) } }
+                    val t3 = async { runCatching { ManipuladorasManager.cargarDesdeBackend(this@AsignarComponentesActivity, idSede, sedeNombre) } }
+                    awaitAll(t1, t2, t3)
+                }
             } catch (_: Exception) { }
+            aplicarSeccionesPermitidasContrato()
             cargarAsignacionesGuardadas()
             cambiarServicio(servicioActual)
         }
@@ -162,6 +174,96 @@ class AsignarComponentesActivity : AppCompatActivity() {
         }
     }
 
+    private fun obtenerPlatoDesdeCache(nombrePlato: String): com.example.movilmanupuladora.data.model.PlatoResponse? {
+        return try {
+            val prefs = getSharedPreferences("CACHE_PLATOS_PAE", Context.MODE_PRIVATE)
+            val json = prefs.getString("platos_json", null) ?: return null
+            val type = object : com.google.gson.reflect.TypeToken<List<com.example.movilmanupuladora.data.model.PlatoResponse>>() {}.type
+            val lista: List<com.example.movilmanupuladora.data.model.PlatoResponse>? = com.google.gson.Gson().fromJson(json, type)
+            val busq = SessionManager.limpiarPrefijoMenu(nombrePlato).trim().lowercase()
+            lista?.firstOrNull {
+                val pn = SessionManager.limpiarPrefijoMenu(it.nombrePlato.orEmpty()).trim().lowercase()
+                pn == busq || (pn.length > 4 && (pn.contains(busq) || busq.contains(pn)))
+            }
+        } catch (_: Exception) { null }
+    }
+
+    private fun obtenerUrlPlatoDesdeCache(nombrePlato: String): String? {
+        return obtenerPlatoDesdeCache(nombrePlato)?.imagenUrl
+    }
+
+    private fun formatearPasosPlato(pasos: List<com.example.movilmanupuladora.data.model.PlatoResponse.PasoPreparacionItem>): String {
+        val ordenados = pasos
+            .filter { !it.descripcionPaso.isNullOrBlank() }
+            .sortedBy { it.numeroPaso?.trim()?.toIntOrNull() ?: 999 }
+        if (ordenados.isEmpty()) return ""
+
+        val regexComp = Regex("^\\[([^\\]]+)\\]\\s*(.+)$")
+        val agrupados = LinkedHashMap<String, MutableList<String>>()
+        for (paso in ordenados) {
+            val raw = paso.descripcionPaso.orEmpty().trim()
+            val match = regexComp.find(raw)
+            val comp = paso.componente?.trim()?.takeIf { it.isNotEmpty() }
+                ?: match?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            val desc = (match?.groupValues?.getOrNull(2) ?: raw).trim()
+            agrupados.getOrPut(comp) { mutableListOf() }.add(desc)
+        }
+
+        val sb = StringBuilder()
+        val tieneComponentes = agrupados.keys.any { it.isNotEmpty() }
+        if (tieneComponentes) {
+            var idxGrupo = 0
+            for ((comp, listaDesc) in agrupados) {
+                if (idxGrupo > 0) sb.append("\n\n")
+                if (comp.isNotEmpty()) {
+                    sb.append("• ").append(comp).append("\n")
+                }
+                listaDesc.forEachIndexed { i, texto ->
+                    sb.append("  ${i + 1}. $texto")
+                    if (i < listaDesc.lastIndex) sb.append("\n")
+                }
+                idxGrupo++
+            }
+        } else {
+            ordenados.forEachIndexed { i, paso ->
+                val texto = paso.descripcionPaso.orEmpty().trim()
+                sb.append("${i + 1}. $texto")
+                if (i < ordenados.lastIndex) sb.append("\n")
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun cargarPreparacionPasoAPaso(platoNombre: String) {
+        val pasosCache = obtenerPlatoDesdeCache(platoNombre)?.pasosPreparacion.orEmpty()
+        val textoCache = formatearPasosPlato(pasosCache)
+        if (textoCache.isNotBlank()) {
+            binding.txtInstruccionesReceta.text = textoCache
+            return
+        }
+
+        binding.txtInstruccionesReceta.text = "Cargando pasos de preparación..."
+        lifecycleScope.launch {
+            try {
+                val res = com.example.movilmanupuladora.data.api.RetrofitClient.apiService.obtenerPlatos()
+                if (res.isSuccessful && !res.body().isNullOrEmpty()) {
+                    val lista = res.body()!!
+                    val busq = SessionManager.limpiarPrefijoMenu(platoNombre).trim().lowercase()
+                    val plato = lista.firstOrNull {
+                        val pn = SessionManager.limpiarPrefijoMenu(it.nombrePlato.orEmpty()).trim().lowercase()
+                        pn == busq || (pn.length > 4 && (pn.contains(busq) || busq.contains(pn)))
+                    }
+                    val textoBackend = formatearPasosPlato(plato?.pasosPreparacion.orEmpty())
+                    if (textoBackend.isNotBlank()) {
+                        binding.txtInstruccionesReceta.text = textoBackend
+                        return@launch
+                    }
+                }
+            } catch (_: Exception) { }
+            binding.txtInstruccionesReceta.text = obtenerRecetaPorPlato(platoNombre)
+        }
+    }
+
     private fun cambiarServicio(nuevoServicio: String) {
         servicioActual = nuevoServicio
 
@@ -208,7 +310,8 @@ class AsignarComponentesActivity : AppCompatActivity() {
         binding.txtDescripcionPlato.text = obtenerDescripcionPorPlato(platoNombre, servicioActual)
 
         val imgRes = MenuPaeCatalog.obtenerImagenPorNombre(platoNombre)
-        binding.imgPlato.setImageResource(imgRes)
+        val urlPlato = obtenerUrlPlatoDesdeCache(platoNombre)
+        com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(binding.imgPlato, urlPlato, imgRes)
 
         // 2. Tarjeta de Asistencia
         val prim = AsistenciaManager.obtenerPrimaria(this)
@@ -231,8 +334,8 @@ class AsignarComponentesActivity : AppCompatActivity() {
             binding.txtEtiquetaAsistencia.text = "estudiantes"
         }
 
-        // 3. Receta
-        binding.txtInstruccionesReceta.text = obtenerRecetaPorPlato(platoNombre)
+        // 3. Preparación paso a paso del plato completo
+        cargarPreparacionPasoAPaso(platoNombre)
 
         // 4. Componentes
         val componentes = MenuPaeCatalog.obtenerComponentesPorNombre(platoNombre)
@@ -289,6 +392,31 @@ class AsignarComponentesActivity : AppCompatActivity() {
                 txtCocinera.setTextColor(Color.parseColor("#64748B"))
             }
 
+            // Resaltar en verde claro si este componente está asignado a la usuaria actual
+            val esMio = esCocineraActual(cocineraAsignada)
+            if (esMio) {
+                val card = itemView as? com.google.android.material.card.MaterialCardView
+                card?.setCardBackgroundColor(Color.parseColor("#ECFDF5"))
+                card?.strokeColor = Color.parseColor("#86EFAC")
+                card?.strokeWidth = (1.5f * resources.displayMetrics.density).toInt()
+                val miNombre = sessionManager.getUserName().orEmpty()
+                val miCorreo = sessionManager.getUserEmail().orEmpty()
+                val estActual = PreparacionEstadoManager.obtenerEstado(this, miNombre, comp, miCorreo)
+                val yaFin = estActual.contains("final", true) || estActual.contains("complet", true)
+                val platoActual = binding.txtNombrePlato.text?.toString().orEmpty()
+                itemView.setOnClickListener {
+                    MiPreparacionBottomSheetHelper.mostrar(
+                        activity = this,
+                        servicio = servicioActual,
+                        fechaClave = fechaSeleccionada,
+                        platoNombre = platoActual,
+                        componente = comp,
+                        yaFinalizado = yaFin,
+                        onFinalizado = { actualizarVistaServicio() }
+                    )
+                }
+            }
+
             btnSelector.setOnClickListener {
                 mostrarDialogoSeleccionarCocinera(comp, cocineraAsignada)
             }
@@ -297,6 +425,19 @@ class AsignarComponentesActivity : AppCompatActivity() {
         }
 
         binding.txtBadgeProgreso.text = "✓ $asignadosCount de ${componentes.size}"
+    }
+
+    private fun esCocineraActual(cocinera: ManipuladorasManager.Manipuladora?): Boolean {
+        if (cocinera == null) return false
+        val miNombre = sessionManager.getUserName().orEmpty().trim().lowercase()
+        val miCorreo = sessionManager.getUserEmail().orEmpty().trim().lowercase()
+        val nomCoc = cocinera.nombre.trim().lowercase()
+        val corCoc = cocinera.correo.trim().lowercase()
+        if (miCorreo.isNotEmpty() && corCoc.isNotEmpty() && miCorreo == corCoc) return true
+        if (miNombre.isNotEmpty() && nomCoc.isNotEmpty()) {
+            return nomCoc == miNombre || nomCoc.contains(miNombre) || miNombre.contains(nomCoc)
+        }
+        return false
     }
 
     private fun mostrarDialogoSeleccionarCocinera(
@@ -446,7 +587,7 @@ class AsignarComponentesActivity : AppCompatActivity() {
                 guardandoAsignacion = false
                 binding.btnGuardarAsignacion.isEnabled = true
                 binding.btnGuardarAsignacion.alpha = 1f
-                binding.btnGuardarAsignacion.text = "✓ Guardar asignación"
+                binding.btnGuardarAsignacion.text = "Guardar asignación"
                 binding.progressGuardando.visibility = View.GONE
             }
 
