@@ -126,10 +126,6 @@ class MainActivity : AppCompatActivity() {
             abrirPreparacionODetalles()
         }
 
-        binding.cardAccesoAsignadas.setOnClickListener {
-            abrirPreparacionODetalles()
-        }
-
         configurarMenusAnteriores()
 
         // Configurar tarjeta de asistencia de estudiantes
@@ -474,6 +470,7 @@ class MainActivity : AppCompatActivity() {
         val intent = Intent(this, PreparacionActivity::class.java).apply {
             putExtra("nombre_plato", platoDia)
             putExtra("componente_seleccionado", comp)
+            putExtra("servicio_seleccionado", nombreSeccion)
             if (!platoDia.isNullOrBlank()) {
                 putExtra("id_imagen", InicioJefaActivity.obtenerImagenPlatoPorNombre(platoDia))
             }
@@ -553,12 +550,6 @@ class MainActivity : AppCompatActivity() {
             binding.tvSubtituloCardAsignadas.text = "Tu tarea: $componenteJefa · $platoActivo"
         }
 
-        val componentes = com.example.movilmanupuladora.data.model.MenuPaeCatalog.obtenerComponentesPorNombre(platoActivo ?: "")
-        val bebidaOComp = componentes.firstOrNull { it.contains("bebida", true) || it.contains("leche", true) || it.contains("avena", true) || it.contains("jugo", true) || it.contains("refresco", true) }
-            ?: componentes.firstOrNull { it != componenteJefa }
-            ?: "Preparación de alimentos PAE"
-        binding.tvSubtituloBebida.text = bebidaOComp
-
         val miNombre = sessionMgr.getUserName() ?: "Manipuladora"
         val miCorreo = sessionMgr.getUserEmail() ?: ""
         val comp = componenteJefa ?: "Preparación general"
@@ -571,38 +562,78 @@ class MainActivity : AppCompatActivity() {
             estadoActual.contains("complet", true) ||
             estadoActual.contains("listo", true)
 
+        val compVisible = asigSeccion?.componente?.takeIf { it.isNotBlank() }
+            ?: componenteJefa?.takeIf { it.isNotBlank() }
+            ?: "Pendiente de asignación"
+
         if (estaFinalizada) {
+            binding.tvSubtituloBebida.text = "Tu componente asignado: $compVisible"
+            binding.tvSubtituloRacionesCalculadas.text = "Estado: Finalizada ✓"
             binding.btnVerPreparacion.isEnabled = false
             binding.btnVerPreparacion.text = "Preparación finalizada ✓"
             binding.btnVerPreparacion.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFE6EDE2.toInt())
             binding.btnVerPreparacion.setTextColor(0xFF2B5424.toInt())
             binding.cardPlatoMain.isEnabled = false
-            binding.cardAccesoAsignadas.isEnabled = false
             binding.tvEtapasJornada.text = "3/3 etapas (Finalizada)"
         } else {
             val enProceso = estadoActual.contains("proceso", true) || estadoActual.contains("preparac", true)
+            binding.tvSubtituloBebida.text = "Tu componente asignado: $compVisible"
+            binding.tvSubtituloRacionesCalculadas.text = if (enProceso) "Estado: En preparación" else "Estado: Por hacer"
             binding.btnVerPreparacion.isEnabled = true
             binding.btnVerPreparacion.text = if (enProceso) "Continuar preparación →" else "Comenzar preparación →"
             binding.btnVerPreparacion.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF2B5424.toInt())
             binding.btnVerPreparacion.setTextColor(Color.WHITE)
             binding.cardPlatoMain.isEnabled = true
-            binding.cardAccesoAsignadas.isEnabled = true
             binding.tvEtapasJornada.text = if (enProceso) "2/3 etapas (En preparación)" else "1/3 etapas (Por hacer)"
         }
 
         // Actualizar gráfica de Aporte Nutricional por Menú
-        val (kcal, prot, carb, gras, calcTxt) = when (seccionSeleccionada) {
-            0 -> listOf(385, 14f, 52f, 12f, "210 mg")
-            1 -> listOf(620, 26f, 74f, 20f, "280 mg")
-            else -> listOf(290, 10f, 38f, 9f, "165 mg")
+        if (platoActivo.isNullOrBlank()) {
+            binding.tvNutriMenuNombre.text = "$nombreSeccion · Sin menú asignado"
+            binding.tvNutriBadgeNivel.text = nombreSeccion
+            binding.tvNutriProt.text = "0 g"
+            binding.tvNutriCarb.text = "0 g"
+            binding.tvNutriGrasa.text = "0 g"
+            binding.tvNutriCalc.text = "0 mg"
+            binding.chartNutricionMenu.setData(0, 0f, 0f, 0f, 0f)
+        } else {
+            val compsMenu = com.example.movilmanupuladora.data.model.MenuPaeCatalog.obtenerComponentesPorNombre(platoActivo)
+            var protTotal = 0f
+            var carbTotal = 0f
+            var grasTotal = 0f
+            var calcTotal = 0
+            for (c in compsMenu) {
+                val cl = c.lowercase()
+                when {
+                    cl.contains("prote") || cl.contains("carne") || cl.contains("pollo") || cl.contains("huevo") -> {
+                        protTotal += 16f; carbTotal += 4f; grasTotal += 9f; calcTotal += 45
+                    }
+                    cl.contains("cereal") || cl.contains("arroz") || cl.contains("pasta") || cl.contains("pan") || cl.contains("harina") -> {
+                        protTotal += 5f; carbTotal += 38f; grasTotal += 3f; calcTotal += 25
+                    }
+                    cl.contains("legum") || cl.contains("frijol") || cl.contains("lenteja") -> {
+                        protTotal += 11f; carbTotal += 26f; grasTotal += 2f; calcTotal += 50
+                    }
+                    cl.contains("lacte") || cl.contains("leche") || cl.contains("yogur") || cl.contains("bebida") -> {
+                        protTotal += 7f; carbTotal += 14f; grasTotal += 6f; calcTotal += 180
+                    }
+                    else -> {
+                        protTotal += 2f; carbTotal += 12f; grasTotal += 2f; calcTotal += 30
+                    }
+                }
+            }
+            if (compsMenu.isEmpty()) {
+                protTotal = 14f; carbTotal = 45f; grasTotal = 12f; calcTotal = 180
+            }
+            val kcalCalc = (protTotal * 4f + carbTotal * 4f + grasTotal * 9f).toInt()
+            binding.tvNutriMenuNombre.text = "$nombreSeccion · $platoActivo"
+            binding.tvNutriBadgeNivel.text = nombreSeccion
+            binding.tvNutriProt.text = "${protTotal.toInt()} g"
+            binding.tvNutriCarb.text = "${carbTotal.toInt()} g"
+            binding.tvNutriGrasa.text = "${grasTotal.toInt()} g"
+            binding.tvNutriCalc.text = "$calcTotal mg"
+            binding.chartNutricionMenu.setData(kcalCalc, protTotal, carbTotal, grasTotal)
         }
-        binding.tvNutriMenuNombre.text = if (!platoActivo.isNullOrBlank()) "$nombreSeccion · $platoActivo" else "$nombreSeccion · Minuta PAE"
-        binding.tvNutriBadgeNivel.text = nombreSeccion
-        binding.tvNutriProt.text = "${(prot as Float).toInt()} g"
-        binding.tvNutriCarb.text = "${(carb as Float).toInt()} g"
-        binding.tvNutriGrasa.text = "${(gras as Float).toInt()} g"
-        binding.tvNutriCalc.text = calcTxt as String
-        binding.chartNutricionMenu.setData(kcal as Int, prot, carb, gras)
     }
 
     private fun cargarDatosDesdeBackend() {
@@ -756,16 +787,10 @@ class MainActivity : AppCompatActivity() {
             binding.tvTotalAsistenciaSumatoria.text = "$total est."
             binding.tvDesgloseAsistencia.text = "Prim: $primaria · Sec: $secundaria"
             binding.tvRacionesBadge.text = total.toString()
-            binding.tvSubtituloRacionesCalculadas.text = "$total raciones calculadas · Primaria $primaria · Sec. $secundaria"
         } else {
             binding.tvTotalAsistenciaSumatoria.text = "—"
             binding.tvDesgloseAsistencia.text = if (esFinSem) "Fin de semana" else "Sin registro aún"
             binding.tvRacionesBadge.text = "—"
-            binding.tvSubtituloRacionesCalculadas.text = if (esFinSem) {
-                "No se registra asistencia en fin de semana"
-            } else {
-                "Raciones pendientes de registro por la jefa"
-            }
         }
     }
 
@@ -803,13 +828,13 @@ class MainActivity : AppCompatActivity() {
         val sSaved = if (hayHoy) AsistenciaManager.obtenerSecundariaFecha(this, fechaHoy) else 0
 
         val finalP = if (detalle.isEmpty() || detalle.values.all { it.isBlank() }) {
-            if (pSaved > 0) pSaved else 99
+            pSaved
         } else {
             jar + p1 + p2 + p3 + p4 + p5
         }
 
         val finalS = if (detalle.isEmpty() || detalle.values.all { it.isBlank() }) {
-            if (sSaved > 0) sSaved else 66
+            sSaved
         } else {
             s6 + s7 + s8 + s9 + s10 + s11
         }
@@ -820,6 +845,8 @@ class MainActivity : AppCompatActivity() {
         dialogBinding.tvValJardin.text = jar.toString()
         dialogBinding.tvValPrimaria.text = finalP.toString()
         dialogBinding.tvValSecundaria.text = finalS.toString()
+        dialogBinding.chipPrimariaAsistencia.text = "Primaria ($finalP)"
+        dialogBinding.chipSecundariaAsistencia.text = "Secundaria ($finalS)"
 
         dialogBinding.txtTotalEstudiantesCalculado.text = "Total Estudiantes: $total (Primaria: $finalP | Secundaria: $finalS)"
         val gramajeKg = (finalP * 0.25) + (finalS * 0.38)

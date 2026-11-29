@@ -3,6 +3,7 @@ package com.example.movilmanupuladora.ui.manipuladora
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
+import android.view.View
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -64,6 +65,9 @@ class TurnoActivity : AppCompatActivity() {
         val componenteAsignado = sessionMgr.getComponenteAsignado(this)
         val nombreUser = sessionMgr.getUserName() ?: ""
 
+        binding.layoutCargandoTurno.visibility = View.VISIBLE
+        binding.layoutContenidoTurno.visibility = View.GONE
+
         binding.txtTituloTurno.text = if (nombreUser.isNotBlank()) {
             "¡Hola, $nombreUser!"
         } else {
@@ -73,17 +77,17 @@ class TurnoActivity : AppCompatActivity() {
         binding.txtSubtituloTurno.text = if (platoJefa.isNotBlank()) {
             "Menú: ${limpiarNombreMenu(platoJefa)}"
         } else {
-            "Menú: Sincronizando..."
+            "Cargando..."
         }
 
         binding.txtPlatoAsignado.text = if (!componenteAsignado.isNullOrBlank()) {
             "Preparar componente: $componenteAsignado  ➔"
         } else {
-            "Preparar componente: Consultando...  ➔"
+            "Cargando..."
         }
 
-        binding.txtSeccionTurno.text = "Sección de menú: Sincronizando..."
-        binding.txtMensajeTurno.text = "Sincronizando turno y horario..."
+        binding.txtSeccionTurno.text = "Cargando..."
+        binding.txtMensajeTurno.text = "Cargando..."
 
         lifecycleScope.launch {
             try {
@@ -153,6 +157,9 @@ class TurnoActivity : AppCompatActivity() {
                 Log.e("TurnoActivity", "Error al sincronizar turno: ${e.message}")
                 binding.txtSeccionTurno.text = "Sección de menú: Por asignar"
                 binding.txtMensajeTurno.text = "Turno Mañana · 06:00 – 14:00"
+            } finally {
+                binding.layoutCargandoTurno.visibility = View.GONE
+                binding.layoutContenidoTurno.visibility = View.VISIBLE
             }
         }
     }

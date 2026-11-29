@@ -65,6 +65,13 @@ class PreparacionActivity : AppCompatActivity() {
         val servicioSel = intent.getStringExtra("servicio_seleccionado")?.takeIf { it.isNotBlank() }
         if (!servicioSel.isNullOrBlank()) {
             binding.tvServicioPreparacion.text = "${servicioSel.uppercase()} · PREPARACIÓN"
+            binding.tvHorarioPreparacion.text = when {
+                servicioSel.contains("almuerzo", ignoreCase = true) -> "11:30 – 13:30"
+                servicioSel.contains("merienda", ignoreCase = true) -> "15:00 – 16:00"
+                else -> "07:00 – 08:15"
+            }
+        } else {
+            binding.tvHorarioPreparacion.text = "—"
         }
 
         if (!componenteAsignado.isNullOrBlank()) {
@@ -100,26 +107,8 @@ class PreparacionActivity : AppCompatActivity() {
             val estadoActual = PreparacionEstadoManager.obtenerEstado(this, miNombreClick, comp, miCorreoClick)
             if (estadoActual == PreparacionEstadoManager.ESTADO_FINALIZADA) return@setOnClickListener
 
-            val siguienteEstado = when (estadoActual) {
-                PreparacionEstadoManager.ESTADO_POR_HACER -> PreparacionEstadoManager.ESTADO_EN_PROCESO
-                PreparacionEstadoManager.ESTADO_EN_PROCESO -> PreparacionEstadoManager.ESTADO_FINALIZADA
-                else -> PreparacionEstadoManager.ESTADO_FINALIZADA
-            }
-            ejecutarCambioEstadoDirecto(siguienteEstado)
+            mostrarConfirmacionFinalizarPlato(comp)
         }
-
-        binding.btnMarcarPreparado.setOnLongClickListener {
-            val miNombreClick = sessionMgr.getUserName() ?: "Manipuladora"
-            val miCorreoClick = sessionMgr.getUserEmail() ?: ""
-            val comp = componenteAsignado ?: "Preparación general"
-            val estadoActual = PreparacionEstadoManager.obtenerEstado(this, miNombreClick, comp, miCorreoClick)
-            if (estadoActual != PreparacionEstadoManager.ESTADO_FINALIZADA) {
-                mostrarDialogoEstadoPreparacion()
-            }
-            true
-        }
-
-        configurarPestañasEstado()
 
         val imgIntent = intent.getIntExtra("id_imagen", -1)
         val imgRes = if (imgIntent > 0) imgIntent else com.example.movilmanupuladora.ui.manipuladora_Jefe.InicioJefaActivity.obtenerImagenPlatoPorNombre(nombrePlatoActual)
@@ -128,122 +117,114 @@ class PreparacionActivity : AppCompatActivity() {
         cargarPasosDesdeBackend()
     }
 
-    private fun configurarPestañasEstado() {
-        val tabPorHacer = findViewById<TextView>(R.id.tabPorHacer)
-        val tabEnProceso = findViewById<TextView>(R.id.tabEnProceso)
-        val tabListo = findViewById<TextView>(R.id.tabListo)
+    private fun mostrarConfirmacionFinalizarPlato(componente: String) {
+        val density = resources.displayMetrics.density
+        val card = com.google.android.material.card.MaterialCardView(this).apply {
+            radius = 22 * density
+            cardElevation = 6 * density
+            setCardBackgroundColor(Color.WHITE)
+            strokeColor = Color.parseColor("#2B5424")
+            strokeWidth = (1.5f * density).toInt()
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((20 * density).toInt(), (20 * density).toInt(), (20 * density).toInt(), (18 * density).toInt())
+        }
+        val tvBadge = TextView(this).apply {
+            text = "CONFIRMAR PREPARACIÓN"
+            setTextColor(Color.parseColor("#2B5424"))
+            textSize = 11f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val tvTitle = TextView(this).apply {
+            text = "¿Dar por finalizado el plato?"
+            setTextColor(Color.parseColor("#1B3317"))
+            textSize = 18f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, (4 * density).toInt(), 0, (8 * density).toInt())
+        }
+        val tvMsg = TextView(this).apply {
+            text = "¿Confirmas que ya terminaste de preparar \"$componente\" ($nombrePlatoActual)? Se guardará en tu historial de preparaciones."
+            setTextColor(Color.parseColor("#475569"))
+            textSize = 13.5f
+            setPadding(0, 0, 0, (18 * density).toInt())
+        }
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.END
+        }
 
-        val sessionMgr = SessionManager(this)
-        val miNombre = sessionMgr.getUserName() ?: "Manipuladora"
-        val miCorreo = sessionMgr.getUserEmail() ?: ""
-        val comp = componenteAsignado ?: "Preparación general"
-        val estadoActual = PreparacionEstadoManager.obtenerEstado(this, miNombre, comp, miCorreo)
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setView(card)
+            .create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
-        fun destacarTab(activo: TextView?) {
-            val tabs = listOf(tabPorHacer, tabEnProceso, tabListo)
-            for (t in tabs) {
-                if (t == activo) {
-                    t?.setBackgroundResource(R.drawable.bg_pill_green)
-                    t?.setTextColor(Color.WHITE)
-                } else {
-                    t?.background = null
-                    t?.setTextColor(Color.parseColor("#64748B"))
-                }
+        val btnCancelar = com.google.android.material.button.MaterialButton(
+            this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(0, (44 * density).toInt(), 1f).also {
+                it.marginEnd = (8 * density).toInt()
+            }
+            text = "Cancelar"
+            isAllCaps = false
+            textSize = 13.5f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor("#2B5424"))
+            strokeColor = android.content.res.ColorStateList.valueOf(Color.parseColor("#2B5424"))
+            strokeWidth = (1.5f * density).toInt()
+            cornerRadius = (12 * density).toInt()
+            setOnClickListener { dialog.dismiss() }
+        }
+        val btnConfirmar = com.google.android.material.button.MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, (44 * density).toInt(), 1f)
+            text = "Sí, finalizar"
+            isAllCaps = false
+            textSize = 13.5f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#2B5424"))
+            cornerRadius = (12 * density).toInt()
+            elevation = 0f
+            setOnClickListener {
+                dialog.dismiss()
+                guardarYActualizarEstado(PreparacionEstadoManager.ESTADO_FINALIZADA)
             }
         }
 
-        when (estadoActual) {
-            PreparacionEstadoManager.ESTADO_EN_PROCESO -> destacarTab(tabEnProceso)
-            PreparacionEstadoManager.ESTADO_FINALIZADA -> destacarTab(tabListo)
-            else -> destacarTab(tabPorHacer)
-        }
-
-        tabPorHacer?.setOnClickListener {
-            val est = PreparacionEstadoManager.obtenerEstado(this, miNombre, comp, miCorreo)
-            if (est == PreparacionEstadoManager.ESTADO_FINALIZADA) return@setOnClickListener
-            ejecutarCambioEstadoDirecto(PreparacionEstadoManager.ESTADO_POR_HACER)
-        }
-        tabEnProceso?.setOnClickListener {
-            val est = PreparacionEstadoManager.obtenerEstado(this, miNombre, comp, miCorreo)
-            if (est == PreparacionEstadoManager.ESTADO_FINALIZADA) return@setOnClickListener
-            ejecutarCambioEstadoDirecto(PreparacionEstadoManager.ESTADO_EN_PROCESO)
-        }
-        tabListo?.setOnClickListener {
-            val est = PreparacionEstadoManager.obtenerEstado(this, miNombre, comp, miCorreo)
-            if (est == PreparacionEstadoManager.ESTADO_FINALIZADA) return@setOnClickListener
-            ejecutarCambioEstadoDirecto(PreparacionEstadoManager.ESTADO_FINALIZADA)
-        }
+        btnRow.addView(btnCancelar)
+        btnRow.addView(btnConfirmar)
+        root.addView(tvBadge)
+        root.addView(tvTitle)
+        root.addView(tvMsg)
+        root.addView(btnRow)
+        card.addView(root)
+        dialog.show()
     }
 
     private fun actualizarVistaEstado(estado: String) {
-        val tabPorHacer = findViewById<TextView>(R.id.tabPorHacer)
-        val tabEnProceso = findViewById<TextView>(R.id.tabEnProceso)
-        val tabListo = findViewById<TextView>(R.id.tabListo)
-
-        val estaFinalizada = estado == PreparacionEstadoManager.ESTADO_FINALIZADA
-
-        fun destacarTab(activo: TextView?, colorFondo: Int, colorTexto: Int) {
-            val tabs = listOf(tabPorHacer, tabEnProceso, tabListo)
-            for (t in tabs) {
-                t?.isEnabled = !estaFinalizada
-                t?.isClickable = !estaFinalizada
-                if (t == activo) {
-                    t?.setBackgroundResource(colorFondo)
-                    t?.setTextColor(colorTexto)
-                    t?.alpha = 1f
-                } else {
-                    t?.background = null
-                    t?.setTextColor(Color.parseColor("#64748B"))
-                    t?.alpha = if (estaFinalizada) 0.45f else 1f
-                }
+        if (estado == PreparacionEstadoManager.ESTADO_FINALIZADA) {
+            binding.badgeTurnoPreparacion.text = "Estado: Finalizada"
+            binding.badgeTurnoPreparacion.setBackgroundResource(R.drawable.bg_pill_green)
+            binding.badgeTurnoPreparacion.setTextColor(Color.WHITE)
+            binding.btnMarcarPreparado.isEnabled = false
+            binding.btnMarcarPreparado.isClickable = false
+            binding.btnMarcarPreparado.text = "Finalizado ✓"
+            binding.btnMarcarPreparado.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#E6EDE2"))
+            binding.btnMarcarPreparado.setTextColor(Color.parseColor("#2B5424"))
+        } else {
+            val textoBadge = if (estado == PreparacionEstadoManager.ESTADO_EN_PROCESO) {
+                "Estado: En preparación"
+            } else {
+                "Estado: Pendiente"
             }
-        }
-
-        when (estado) {
-            PreparacionEstadoManager.ESTADO_POR_HACER -> {
-                binding.badgeTurnoPreparacion.text = "Estado: Por hacer"
-                binding.badgeTurnoPreparacion.setBackgroundResource(R.drawable.bg_pill_yellow)
-                binding.badgeTurnoPreparacion.setTextColor(Color.parseColor("#7A5500"))
-                binding.btnMarcarPreparado.isEnabled = true
-                binding.btnMarcarPreparado.isClickable = true
-                binding.btnMarcarPreparado.text = "Aceptar"
-                binding.btnMarcarPreparado.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#F5B81F"))
-                binding.btnMarcarPreparado.setTextColor(Color.parseColor("#FFFFFF"))
-                destacarTab(tabPorHacer, R.drawable.bg_pill_yellow, Color.parseColor("#7A5500"))
-            }
-            PreparacionEstadoManager.ESTADO_EN_PROCESO -> {
-                binding.badgeTurnoPreparacion.text = "Estado: En preparación"
-                binding.badgeTurnoPreparacion.setBackgroundResource(R.drawable.bg_pill_yellow)
-                binding.badgeTurnoPreparacion.setTextColor(Color.parseColor("#7A5500"))
-                binding.btnMarcarPreparado.isEnabled = true
-                binding.btnMarcarPreparado.isClickable = true
-                binding.btnMarcarPreparado.text = "Aceptar"
-                binding.btnMarcarPreparado.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#2B5424"))
-                binding.btnMarcarPreparado.setTextColor(Color.parseColor("#FFFFFF"))
-                destacarTab(tabEnProceso, R.drawable.bg_pill_yellow, Color.parseColor("#7A5500"))
-            }
-            PreparacionEstadoManager.ESTADO_FINALIZADA -> {
-                binding.badgeTurnoPreparacion.text = "Estado: Finalizada"
-                binding.badgeTurnoPreparacion.setBackgroundResource(R.drawable.bg_pill_green)
-                binding.badgeTurnoPreparacion.setTextColor(Color.WHITE)
-                binding.btnMarcarPreparado.isEnabled = false
-                binding.btnMarcarPreparado.isClickable = false
-                binding.btnMarcarPreparado.text = "Finalizada ✓"
-                binding.btnMarcarPreparado.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#E6EDE2"))
-                binding.btnMarcarPreparado.setTextColor(Color.parseColor("#2B5424"))
-                destacarTab(tabListo, R.drawable.bg_pill_green, Color.WHITE)
-            }
-            else -> {
-                binding.badgeTurnoPreparacion.text = "Estado: $estado"
-                binding.badgeTurnoPreparacion.setBackgroundResource(R.drawable.bg_pill_yellow)
-                binding.badgeTurnoPreparacion.setTextColor(Color.parseColor("#7A5500"))
-                binding.btnMarcarPreparado.isEnabled = true
-                binding.btnMarcarPreparado.isClickable = true
-                binding.btnMarcarPreparado.text = "Aceptar"
-                binding.btnMarcarPreparado.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#F5B81F"))
-                binding.btnMarcarPreparado.setTextColor(Color.parseColor("#FFFFFF"))
-                destacarTab(tabPorHacer, R.drawable.bg_pill_yellow, Color.parseColor("#7A5500"))
-            }
+            binding.badgeTurnoPreparacion.text = textoBadge
+            binding.badgeTurnoPreparacion.setBackgroundResource(R.drawable.bg_pill_yellow)
+            binding.badgeTurnoPreparacion.setTextColor(Color.parseColor("#7A5500"))
+            binding.btnMarcarPreparado.isEnabled = true
+            binding.btnMarcarPreparado.isClickable = true
+            binding.btnMarcarPreparado.text = "Finalizado"
+            binding.btnMarcarPreparado.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#2B5424"))
+            binding.btnMarcarPreparado.setTextColor(Color.WHITE)
         }
     }
 
@@ -340,13 +321,13 @@ class PreparacionActivity : AppCompatActivity() {
                 itemBinding.tvDescripcionPaso.text = descOriginal
             }
 
-            val tiempoEst = when (index) {
-                0 -> "10 min"
-                1 -> "22 min"
-                2 -> "14 min"
-                else -> "15 min"
+            val tiempoMatch = Regex("(\\d+\\s*(?:min|minutos?|h|horas?|seg))", RegexOption.IGNORE_CASE).find(descOriginal)
+            if (tiempoMatch != null) {
+                itemBinding.tvTiempoPaso.visibility = View.VISIBLE
+                itemBinding.tvTiempoPaso.text = tiempoMatch.value
+            } else {
+                itemBinding.tvTiempoPaso.visibility = View.GONE
             }
-            itemBinding.tvTiempoPaso.text = tiempoEst
 
             binding.contenedorPasos.addView(itemBinding.root)
         }
@@ -416,30 +397,7 @@ class PreparacionActivity : AppCompatActivity() {
             2 -> PreparacionEstadoManager.ESTADO_FINALIZADA
             else -> PreparacionEstadoManager.ESTADO_POR_HACER
         }
-
-        val sessionMgr = SessionManager(this)
-        val miNombre = sessionMgr.getUserName() ?: "Manipuladora"
-        val miCorreo = sessionMgr.getUserEmail() ?: ""
-        val comp = componenteAsignado ?: "Preparación general"
-
-        PreparacionEstadoManager.guardarEstado(
-            context = this,
-            persona = miNombre,
-            componente = comp,
-            estado = nuevoEstado,
-            correo = miCorreo
-        )
-        actualizarVistaEstado(nuevoEstado)
-        if (nuevoEstado == PreparacionEstadoManager.ESTADO_FINALIZADA) {
-            val platoNom = sessionMgr.getPlatoJefa(this)
-            lifecycleScope.launch {
-                com.example.movilmanupuladora.utils.PreparacionSyncManager.actualizarEstadoEnBackend(this@PreparacionActivity, nuevoEstado, comp)
-                if (platoNom.isNotBlank()) {
-                    com.example.movilmanupuladora.utils.PreparacionSyncManager.descontarInventarioPorFinalizacion(this@PreparacionActivity, platoNom, comp)
-                }
-            }
-        }
-        Toast.makeText(this, "Estado actualizado a: $nuevoEstado", Toast.LENGTH_SHORT).show()
+        guardarYActualizarEstado(nuevoEstado)
     }
 
     private fun ejecutarCambioEstadoDirecto(nuevoEstado: String) {
@@ -449,6 +407,14 @@ class PreparacionActivity : AppCompatActivity() {
         val comp = componenteAsignado ?: "Preparación general"
         val estadoPrevio = PreparacionEstadoManager.obtenerEstado(this, miNombre, comp, miCorreo)
         if (estadoPrevio == PreparacionEstadoManager.ESTADO_FINALIZADA) return
+        guardarYActualizarEstado(nuevoEstado)
+    }
+
+    private fun guardarYActualizarEstado(nuevoEstado: String) {
+        val sessionMgr = SessionManager(this)
+        val miNombre = sessionMgr.getUserName() ?: "Manipuladora"
+        val miCorreo = sessionMgr.getUserEmail() ?: ""
+        val comp = componenteAsignado ?: "Preparación general"
 
         PreparacionEstadoManager.guardarEstado(
             context = this,
@@ -457,6 +423,19 @@ class PreparacionActivity : AppCompatActivity() {
             estado = nuevoEstado,
             correo = miCorreo
         )
+
+        if (nuevoEstado == PreparacionEstadoManager.ESTADO_FINALIZADA) {
+            val servicio = intent.getStringExtra("servicio_seleccionado") ?: ""
+            PreparacionEstadoManager.registrarFinalizacionEnHistorial(
+                context = this,
+                correo = miCorreo,
+                persona = miNombre,
+                componente = comp,
+                plato = nombrePlatoActual,
+                servicio = servicio
+            )
+        }
+
         actualizarVistaEstado(nuevoEstado)
         if (nuevoEstado == PreparacionEstadoManager.ESTADO_FINALIZADA) {
             val platoNom = sessionMgr.getPlatoJefa(this)

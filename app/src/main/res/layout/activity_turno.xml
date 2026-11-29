@@ -87,6 +87,44 @@
                         android:layout_marginTop="4dp"
                         android:background="#F4B41F" />
 
+                    <!-- ANIMACIÓN DE PAILA SAZONANDO MIENTRAS CARGA -->
+                    <LinearLayout
+                        android:id="@+id/layoutCargandoTurno"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:paddingVertical="2dp"
+                        android:visibility="visible">
+
+                        <com.example.movilmanupuladora.ui.manipuladora.PailaSazonandoView
+                            android:id="@+id/pailaCargando"
+                            android:layout_width="116dp"
+                            android:layout_height="104dp" />
+
+                        <TextView
+                            android:id="@+id/tvCargandoTurno"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:gravity="center"
+                            android:text="Cargando menú y componente..."
+                            android:textColor="#2B5424"
+                            android:textSize="13.5sp"
+                            android:textStyle="bold" />
+
+                    </LinearLayout>
+
+                    <!-- CONTENIDO REAL (SE MUESTRA AL TERMINAR DE CARGAR) -->
+                    <LinearLayout
+                        android:id="@+id/layoutContenidoTurno"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
                     <!-- SALUDO AL USUARIO -->
                     <TextView
                         android:id="@+id/txtTituloTurno"
@@ -107,7 +145,7 @@
                         android:layout_marginTop="6dp"
                         android:gravity="center"
                         tools:text="Menú: Frijoles con arroz y fideos"
-                        android:text="Menú: Sincronizando..."
+                        android:text="Cargando menú..."
                         android:textColor="#1E293B"
                         android:textSize="18sp"
                         android:textStyle="bold" />
@@ -143,7 +181,7 @@
                                 android:layout_weight="1"
                                 android:gravity="center"
                                 tools:text="Preparar componente: Proteico  ➔"
-                                android:text="Preparar componente: Consultando..."
+                                android:text="Cargando componente..."
                                 android:textColor="#FFFFFF"
                                 android:textSize="13sp"
                                 android:textStyle="bold" />
@@ -159,7 +197,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="18dp"
                         android:gravity="center"
-                        android:text="Sección de menú: Almuerzo"
+                        android:text="Cargando sección..."
                         android:textColor="#2B5424"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -171,10 +209,12 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:gravity="center"
-                        android:text="Turno Mañana · 06:00 – 14:00"
+                        android:text="Cargando turno..."
                         android:textColor="#64748B"
                         android:textSize="12sp"
                         android:textStyle="italic" />
+
+                    </LinearLayout>
 
                 </LinearLayout>
 

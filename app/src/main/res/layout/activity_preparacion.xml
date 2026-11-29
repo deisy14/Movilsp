@@ -137,9 +137,10 @@
                                 app:tint="#FFFFFF" />
 
                             <TextView
+                                android:id="@+id/tvHorarioPreparacion"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="07:00 – 08:15"
+                                android:text="—"
                                 android:textColor="#FFFFFF"
                                 android:textSize="11sp"
                                 android:textStyle="bold" />
@@ -241,59 +242,6 @@
 
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- PESTAÑAS DE ESTADO (POR HACER / EN PREPARACIÓN / LISTO) -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:layout_marginTop="16dp"
-                android:background="@drawable/bg_tag_plato"
-                android:gravity="center"
-                android:orientation="horizontal"
-                android:padding="3dp"
-                android:weightSum="3">
-
-                <TextView
-                    android:id="@+id/tabPorHacer"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_pill_green"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="Por hacer"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tabEnProceso"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="En preparación"
-                    android:textColor="#64748B"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tabListo"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="Listo"
-                    android:textColor="#64748B"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-            </LinearLayout>
-
             <!-- ENCABEZADO DE SECCIÓN PASO A PASO (BANNER VERDE OSCURO #2B5424) -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
@@ -376,7 +324,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="CONTROL TÉRMICO Y NORMAS BPM"
+                            android:text="RECORDATORIO DE HIGIENE Y COCCIÓN"
                             android:textColor="#1B3317"
                             android:textSize="13sp"
                             android:textStyle="bold" />
@@ -385,7 +333,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Asegúrate de verificar temperatura interna (> 75 °C) y cumplir normas BPM durante toda la cocción."
+                            android:text="Lava tus manos, usa gorro y tapabocas, mantén limpia tu área y verifica que los alimentos queden bien cocidos."
                             android:textColor="#2A5226"
                             android:textSize="11.5sp" />
 
@@ -411,14 +359,14 @@
                 app:strokeColor="#2B5424"
                 app:strokeWidth="1.5dp" />
 
-            <!-- BOTÓN: ACEPTAR / FINALIZADA -->
+            <!-- BOTÓN: FINALIZAR PLATO -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnMarcarPreparado"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
                 android:layout_marginTop="10dp"
-                android:backgroundTint="#F5B81F"
-                android:text="Aceptar"
+                android:backgroundTint="#2B5424"
+                android:text="Finalizado"
                 android:textAllCaps="false"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"

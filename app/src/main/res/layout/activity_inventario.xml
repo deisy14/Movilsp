@@ -75,7 +75,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:gravity="end"
-                    android:orientation="vertical">
+                    android:orientation="vertical"
+                    android:visibility="gone">
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -100,10 +101,11 @@
 
             </LinearLayout>
 
-            <!-- TARJETA VERDE (#2B5424): ESTADO ACTUAL EN BODEGA -->
+            <!-- TARJETA VERDE (#2B5424): ESTADO ACTUAL EN BODEGA (OCULTA) -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:visibility="gone"
                 app:cardBackgroundColor="#2B5424"
                 app:cardCornerRadius="20dp"
                 app:cardElevation="3dp"
@@ -306,12 +308,13 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 3 TARJETAS DE CATEGORÍAS (GRANOS, LÁCTEOS, VERDURAS) -->
+            <!-- 3 TARJETAS DE CATEGORÍAS (OCULTAS) -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:orientation="horizontal"
+                android:visibility="gone"
                 android:weightSum="3">
 
                 <!-- TARJETA 1: GRANOS -->
@@ -472,7 +475,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="INSUMOS EN BODEGA"
+                        android:text="INSUMOS"
                         android:textColor="#FFFFFF"
                         android:textSize="14sp"
                         android:textStyle="bold" />

@@ -73,11 +73,14 @@ class AsignadasActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        configurarEncabezadoYPlato()
         sincronizarConBackend()
         cargarDatosRealesAsignadas()
     }
 
     private fun sincronizarConBackend() {
+        binding.tvCargandoHistorial.visibility = View.VISIBLE
+        binding.tvSinHistorial.visibility = View.GONE
         lifecycleScope.launch {
             try {
                 com.example.movilmanupuladora.utils.PreparacionSyncManager.sincronizarDesdeBackend(this@AsignadasActivity)
@@ -86,9 +89,13 @@ class AsignadasActivity : AppCompatActivity() {
                     nombrePlato = platoActualizado
                 }
                 idPlato = sessionMgr.getPlatoJefaId(this@AsignadasActivity)
-                configurarEncabezadoYPlato()
                 configurarListaOperarias()
-            } catch (_: Exception) { }
+                cargarDatosRealesAsignadas()
+            } catch (_: Exception) {
+            } finally {
+                binding.tvCargandoHistorial.visibility = View.GONE
+                configurarEncabezadoYPlato()
+            }
         }
     }
 
@@ -105,114 +112,277 @@ class AsignadasActivity : AppCompatActivity() {
             .uppercase()
         binding.tvFechaAsignadas.text = fechaHoy
 
-        val nombreLimpio = limpiarNombreMenu(nombrePlato)
-        val nombreFormateado = nombreLimpio.split(" ").joinToString(" ") { palabra ->
-            palabra.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-        }
-        binding.tvNombreMiPlato.text = nombreFormateado
-
         val sedeNombre = sessionMgr.getSedeNombre()?.takeIf { it.isNotBlank() } ?: "Sede asignada"
-        val jornada = getSharedPreferences("TURNO_PAE", MODE_PRIVATE).getString("plato_jornada", null)
-            ?.takeIf { it.isNotBlank() } ?: "Turno por asignar"
-        binding.tvDetalleMiPlato.text = "$jornada · $sedeNombre"
-
         val totalLocal = AsistenciaManager.obtenerManana(this)
-        binding.tvRacionesAsignadas.text = if (totalLocal > 0) "$totalLocal RACIONES PAE" else "— RACIONES PAE"
+        val racionesTexto = if (totalLocal > 0) "$totalLocal RACIONES PAE" else "— RACIONES PAE"
 
+        val miNombre = sessionMgr.getUserName() ?: "Manipuladora"
+        val miCorreo = sessionMgr.getUserEmail() ?: ""
         val misAsignaciones = com.example.movilmanupuladora.utils.PreparacionSyncManager.obtenerMisAsignaciones(this)
-        val pendientes = misAsignaciones.filter {
-            !it.estado.contains("final", true) &&
-                !it.estado.contains("complet", true) &&
-                !it.estado.contains("listo", true)
+        val fechaHoyStr = SimpleDateFormat("dd/MM/yyyy", Locale("es", "CO")).format(Date())
+        val historialHoy = com.example.movilmanupuladora.ui.manipuladora_Jefe.PreparacionEstadoManager
+            .obtenerHistorialFinalizado(this, miCorreo, miNombre)
+            .filter { it.fecha == fechaHoyStr }
+
+        fun esFinalizada(asig: com.example.movilmanupuladora.utils.PreparacionSyncManager.MiAsignacionItem): Boolean {
+            val estSync = asig.estado
+            val estLocal = com.example.movilmanupuladora.ui.manipuladora_Jefe.PreparacionEstadoManager
+                .obtenerEstado(this, miNombre, asig.componente, miCorreo)
+            val enHistorialHoy = historialHoy.any {
+                it.componente.equals(asig.componente, true)
+            }
+            return estSync.contains("final", true) ||
+                estSync.contains("complet", true) ||
+                estSync.contains("listo", true) ||
+                estLocal == com.example.movilmanupuladora.ui.manipuladora_Jefe.PreparacionEstadoManager.ESTADO_FINALIZADA ||
+                enHistorialHoy
         }
-        val principal = pendientes.firstOrNull()
 
-        binding.contenedorComponentesMiPlato.removeAllViews()
-        binding.contenedorComponentesMiPlato.visibility = View.GONE
+        val pendientes = misAsignaciones.filter { !esFinalizada(it) }
+        val finalizadas = misAsignaciones.filter { esFinalizada(it) }
 
-        if (principal != null) {
-            val platoPrincipal = limpiarNombreMenu(principal.plato.takeIf { it.isNotBlank() } ?: nombrePlato)
-            val mismoMenu = pendientes.filter { it.servicio.equals(principal.servicio, true) }
-
-            binding.tvNombreMiPlato.text = platoPrincipal.split(" ").joinToString(" ") { p ->
-                p.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+        binding.contenedorTarjetasAsignadas.removeAllViews()
+        if (pendientes.isEmpty()) {
+            binding.contenedorTarjetasAsignadas.visibility = View.GONE
+            binding.tvSinComponentesPendientes.visibility = View.VISIBLE
+        } else {
+            binding.contenedorTarjetasAsignadas.visibility = View.VISIBLE
+            binding.tvSinComponentesPendientes.visibility = View.GONE
+            for (asig in pendientes) {
+                binding.contenedorTarjetasAsignadas.addView(
+                    crearTarjetaComponenteBlanca(asig, sedeNombre, racionesTexto)
+                )
             }
-            binding.tvDetalleMiPlato.text = "${principal.servicio} · $sedeNombre"
-            binding.cardComponenteMiPlato.setCardBackgroundColor(android.graphics.Color.parseColor("#F5B81F"))
-            binding.tvComponenteMiPlato.setTextColor(android.graphics.Color.WHITE)
-            binding.tvComponenteMiPlato.text = "Comenzar preparación · ${principal.componente}"
-            binding.imgMiPlato.setImageResource(InicioJefaActivity.obtenerImagenPlatoPorNombre(platoPrincipal))
+        }
 
-            val abrirPrincipal = {
-                abrirPreparacionComponente(platoPrincipal, principal.componente, principal.servicio)
+        binding.contenedorMisAsignacionesMultiples.visibility = View.GONE
+        renderizarHistorialPreparaciones(finalizadas)
+    }
+
+    private fun crearTarjetaComponenteBlanca(
+        asig: com.example.movilmanupuladora.utils.PreparacionSyncManager.MiAsignacionItem,
+        sedeNombre: String,
+        racionesTexto: String
+    ): View {
+        val density = resources.displayMetrics.density
+        val platoLimpio = limpiarNombreMenu(asig.plato.takeIf { it.isNotBlank() } ?: nombrePlato)
+        val platoFormateado = platoLimpio.split(" ").joinToString(" ") { p ->
+            p.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+        }
+        val abrir = { abrirPreparacionComponente(platoLimpio, asig.componente, asig.servicio) }
+
+        val card = com.google.android.material.card.MaterialCardView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).also { it.bottomMargin = (12 * density).toInt() }
+            radius = 20 * density
+            cardElevation = 2 * density
+            setCardBackgroundColor(android.graphics.Color.WHITE)
+            strokeColor = android.graphics.Color.parseColor("#2B5424")
+            strokeWidth = (1.5f * density).toInt()
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { abrir() }
+        }
+
+        val rootCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((16 * density).toInt(), (16 * density).toInt(), (16 * density).toInt(), (16 * density).toInt())
+        }
+
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val tvHeader = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            text = "TU COMPONENTE ASIGNADO HOY"
+            setTextColor(android.graphics.Color.parseColor("#D99B00"))
+            textSize = 11f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val tvRaciones = TextView(this).apply {
+            text = racionesTexto
+            setTextColor(android.graphics.Color.parseColor("#64748B"))
+            textSize = 11f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        topRow.addView(tvHeader)
+        topRow.addView(tvRaciones)
+        rootCol.addView(topRow)
+
+        val midRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).also { it.topMargin = (12 * density).toInt() }
+        }
+        val infoCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .also { it.marginEnd = (12 * density).toInt() }
+        }
+        val tvPlato = TextView(this).apply {
+            text = platoFormateado
+            setTextColor(android.graphics.Color.parseColor("#1B3317"))
+            textSize = 19f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val tvServicio = TextView(this).apply {
+            text = "${asig.servicio} · $sedeNombre"
+            setTextColor(android.graphics.Color.parseColor("#64748B"))
+            textSize = 12f
+            setPadding(0, (3 * density).toInt(), 0, 0)
+        }
+        infoCol.addView(tvPlato)
+        infoCol.addView(tvServicio)
+
+        val imgBorder = com.google.android.material.card.MaterialCardView(this).apply {
+            layoutParams = LinearLayout.LayoutParams((72 * density).toInt(), (72 * density).toInt())
+            radius = 36 * density
+            cardElevation = 0f
+            setCardBackgroundColor(android.graphics.Color.WHITE)
+            strokeColor = android.graphics.Color.parseColor("#F5B81F")
+            strokeWidth = (2 * density).toInt()
+        }
+        val img = android.widget.ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.MATCH_PARENT
+            )
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            setImageResource(InicioJefaActivity.obtenerImagenPlatoPorNombre(platoLimpio))
+        }
+        imgBorder.addView(img)
+        midRow.addView(infoCol)
+        midRow.addView(imgBorder)
+        rootCol.addView(midRow)
+
+        val btn = com.google.android.material.button.MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).also { it.topMargin = (14 * density).toInt() }
+            text = "Comenzar preparación · ${asig.componente}"
+            isAllCaps = false
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(android.graphics.Color.WHITE)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#2B5424"))
+            cornerRadius = (12 * density).toInt()
+            elevation = 0f
+            setOnClickListener { abrir() }
+        }
+        rootCol.addView(btn)
+        card.addView(rootCol)
+        return card
+    }
+
+    private fun renderizarHistorialPreparaciones(
+        finalizadasSync: List<com.example.movilmanupuladora.utils.PreparacionSyncManager.MiAsignacionItem>
+    ) {
+        val miNombre = sessionMgr.getUserName() ?: "Manipuladora"
+        val miCorreo = sessionMgr.getUserEmail() ?: ""
+        val historialLocal = com.example.movilmanupuladora.ui.manipuladora_Jefe.PreparacionEstadoManager
+            .obtenerHistorialFinalizado(this, miCorreo, miNombre)
+            .toMutableList()
+
+        for (asig in finalizadasSync) {
+            val platoLimpio = limpiarNombreMenu(asig.plato.ifBlank { nombrePlato })
+            val yaExiste = historialLocal.any {
+                it.componente.equals(asig.componente, true) &&
+                    limpiarNombreMenu(it.plato).equals(platoLimpio, true)
             }
-            binding.cardComponenteMiPlato.isEnabled = true
-            binding.cardMiPlatoAsignado.isEnabled = true
-            binding.cardComponenteMiPlato.setOnClickListener { abrirPrincipal() }
-            binding.tvComponenteMiPlato.setOnClickListener { abrirPrincipal() }
-            binding.cardMiPlatoAsignado.setOnClickListener { abrirPrincipal() }
+            if (!yaExiste) {
+                historialLocal.add(
+                    com.example.movilmanupuladora.ui.manipuladora_Jefe.HistorialPreparacionItem(
+                        componente = asig.componente,
+                        plato = platoLimpio,
+                        servicio = asig.servicio.ifBlank { "Jornada" },
+                        fecha = "Hoy",
+                        hora = ""
+                    )
+                )
+            }
+        }
 
-            val extrasMismoMenu = mismoMenu.drop(1)
-            if (extrasMismoMenu.isNotEmpty()) {
-                binding.contenedorComponentesMiPlato.visibility = View.VISIBLE
-                val density = resources.displayMetrics.density
-                for (extra in extrasMismoMenu) {
-                    val extraCard = com.google.android.material.card.MaterialCardView(this).apply {
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT
-                        ).also { it.topMargin = (8 * density).toInt() }
-                        radius = 12 * density
-                        cardElevation = 0f
-                        setCardBackgroundColor(android.graphics.Color.parseColor("#F5B81F"))
-                        strokeWidth = 0
-                        isClickable = true
-                        isFocusable = true
-                        setOnClickListener {
-                            abrirPreparacionComponente(
-                                limpiarNombreMenu(extra.plato.ifBlank { platoPrincipal }),
-                                extra.componente,
-                                extra.servicio
-                            )
-                        }
-                    }
-                    val row = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = android.view.Gravity.CENTER
-                        setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
-                    }
-                    val tv = TextView(this).apply {
-                        text = "Comenzar preparación · ${extra.componente}"
-                        setTextColor(android.graphics.Color.WHITE)
-                        textSize = 13f
-                        setTypeface(typeface, android.graphics.Typeface.BOLD)
-                    }
-                    row.addView(tv)
-                    extraCard.addView(row)
-                    binding.contenedorComponentesMiPlato.addView(extraCard)
+        val contenedor = binding.contenedorHistorialPreparaciones
+        contenedor.removeAllViews()
+        binding.tvBadgeHistorialCount.text = "${historialLocal.size} finalizada${if (historialLocal.size == 1) "" else "s"}"
+
+        if (historialLocal.isEmpty()) {
+            binding.tvSinHistorial.visibility = if (binding.tvCargandoHistorial.visibility == View.VISIBLE) {
+                View.GONE
+            } else {
+                View.VISIBLE
+            }
+            return
+        }
+        binding.tvSinHistorial.visibility = View.GONE
+
+        val density = resources.displayMetrics.density
+        for (item in historialLocal) {
+            val platoLimpio = limpiarNombreMenu(item.plato)
+            val card = com.google.android.material.card.MaterialCardView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).also { it.bottomMargin = (8 * density).toInt() }
+                radius = 14 * density
+                cardElevation = 0f
+                setCardBackgroundColor(android.graphics.Color.parseColor("#F7FAF5"))
+                strokeColor = android.graphics.Color.parseColor("#C6D6BF")
+                strokeWidth = (1 * density).toInt()
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    abrirPreparacionComponente(platoLimpio, item.componente, item.servicio)
                 }
             }
-        } else {
-            if (misAsignaciones.isNotEmpty()) {
-                binding.tvComponenteMiPlato.text = "Preparación finalizada ✓"
-                binding.cardComponenteMiPlato.setCardBackgroundColor(android.graphics.Color.parseColor("#E6EDE2"))
-                binding.tvComponenteMiPlato.setTextColor(android.graphics.Color.parseColor("#2B5424"))
-                binding.cardComponenteMiPlato.isEnabled = false
-                binding.cardMiPlatoAsignado.isEnabled = false
-            } else {
-                binding.tvComponenteMiPlato.text = "Componente pendiente de asignación"
-                binding.cardComponenteMiPlato.setCardBackgroundColor(android.graphics.Color.parseColor("#F5B81F"))
-                binding.tvComponenteMiPlato.setTextColor(android.graphics.Color.WHITE)
-            }
-            binding.imgMiPlato.setImageResource(InicioJefaActivity.obtenerImagenPlatoPorNombre(nombrePlato))
-        }
 
-        val finalizadas = misAsignaciones.filter {
-            it.estado.contains("final", true) ||
-                it.estado.contains("complet", true) ||
-                it.estado.contains("listo", true)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
+            }
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val fechaHora = listOf(item.fecha, item.hora).filter { it.isNotBlank() }.joinToString(" · ")
+            val tvTop = TextView(this).apply {
+                text = listOf(item.servicio.uppercase(), platoLimpio, fechaHora)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+                setTextColor(android.graphics.Color.parseColor("#2B5424"))
+                textSize = 11f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }
+            val tvComp = TextView(this).apply {
+                text = item.componente
+                setTextColor(android.graphics.Color.parseColor("#1E293B"))
+                textSize = 13.5f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(0, (2 * density).toInt(), 0, 0)
+            }
+            val badge = TextView(this).apply {
+                text = "Finalizada ✓"
+                setTextColor(android.graphics.Color.parseColor("#2B5424"))
+                textSize = 11f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setBackgroundResource(R.drawable.bg_pill_light_green)
+                setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+            }
+            col.addView(tvTop)
+            col.addView(tvComp)
+            row.addView(col)
+            row.addView(badge)
+            card.addView(row)
+            contenedor.addView(card)
         }
-        renderizarTodasMisAsignaciones(finalizadas)
     }
 
     private fun abrirPreparacionComponente(platoDestino: String, componenteDestino: String?, servicioDestino: String?) {

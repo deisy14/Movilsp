@@ -17,7 +17,7 @@
         android:layout_height="72dp"
         android:layout_gravity="bottom" />
 
-    <!-- Navigation Items Layout (5 Tabs) -->
+    <!-- Navigation Items Layout (4 Tabs: Inicio, Asignadas, Inventario, Perfil) -->
     <LinearLayout
         android:id="@+id/barraNavegacionContenido"
         android:layout_width="match_parent"
@@ -26,7 +26,7 @@
         android:baselineAligned="false"
         android:gravity="center"
         android:orientation="horizontal"
-        android:weightSum="5">
+        android:weightSum="4">
 
         <!-- 1. Inicio -->
         <LinearLayout
@@ -121,12 +121,13 @@
                 android:textSize="10sp" />
         </LinearLayout>
 
-        <!-- 4. Avisos -->
+        <!-- 4. Avisos (oculto: ya está en la barra superior) -->
         <LinearLayout
             android:id="@+id/navAvisos"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            android:visibility="gone"
             android:background="@android:color/transparent"
             android:clickable="true"
             android:focusable="true"

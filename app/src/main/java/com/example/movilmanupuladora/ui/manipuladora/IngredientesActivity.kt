@@ -187,39 +187,174 @@ class IngredientesActivity : AppCompatActivity() {
             return
         }
 
-        for (ingrediente in ingredientes) {
-            val itemBinding = com.example.movilmanupuladora.databinding.ItemIngredienteTablaBinding.inflate(
-                layoutInflater,
-                contenedor,
-                false
-            )
+        val density = resources.displayMetrics.density
+        val prefs = getSharedPreferences("ingredientes_checklist_prefs", MODE_PRIVATE)
+        val filas = ingredientes.chunked(3)
 
-            // Nombre
-            itemBinding.tvNombreIngrediente.text = ingrediente.nombreIngrediente ?: "Ingrediente"
-
-            // Marca / Presentación
-            itemBinding.tvMarcaIngrediente.text = "Marca: ${ingrediente.marcaIngrediente ?: "Certificado"}"
-
-            // Cantidad por defecto según posición o tipo
-            val cantidadDefault = when {
-                ingrediente.nombreIngrediente?.contains("huevo", true) == true -> "9.7 kg"
-                ingrediente.nombreIngrediente?.contains("arroz", true) == true -> "8.4 kg"
-                ingrediente.nombreIngrediente?.contains("tomate", true) == true -> "3.6 kg"
-                ingrediente.nombreIngrediente?.contains("cebolla", true) == true -> "1.8 kg"
-                ingrediente.nombreIngrediente?.contains("leche", true) == true -> "31.0 L"
-                else -> "2.5 kg"
+        for (fila in filas) {
+            val rowLayout = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                weightSum = 3f
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).also { it.bottomMargin = (12 * density).toInt() }
             }
-            itemBinding.tvCantidadIngrediente.text = cantidadDefault
 
-            // Descripción / función para dar sabor
-            val descripcion = if (!ingrediente.descripcion.isNullOrBlank()) {
-                ingrediente.descripcion
-            } else {
-                obtenerDescripcionSabor(ingrediente.nombreIngrediente ?: "")
+            for (i in 0 until 3) {
+                val ing = fila.getOrNull(i)
+                if (ing == null) {
+                    val spacer = View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, 1, 1f).also {
+                            if (i < 2) it.marginEnd = (8 * density).toInt()
+                        }
+                    }
+                    rowLayout.addView(spacer)
+                    continue
+                }
+
+                val nombreIng = ing.nombreIngrediente?.trim()?.ifBlank { "Ingrediente" } ?: "Ingrediente"
+                val keyCheck = "chk_${nombreIng.lowercase().replace(" ", "_")}"
+                var marcado = prefs.getBoolean(keyCheck, false)
+
+                val colCard = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = android.view.Gravity.CENTER_HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also {
+                        if (i < 2) it.marginEnd = (8 * density).toInt()
+                    }
+                }
+
+                val squareCard = com.google.android.material.card.MaterialCardView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        (96 * density).toInt()
+                    )
+                    radius = 16 * density
+                    cardElevation = 1 * density
+                    strokeWidth = (1.5f * density).toInt()
+                    isClickable = true
+                    isFocusable = true
+                }
+
+                val boxContent = android.widget.FrameLayout(this).apply {
+                    layoutParams = android.widget.FrameLayout.LayoutParams(
+                        android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                        android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                }
+
+                val tvEmoji = TextView(this).apply {
+                    text = obtenerIconoIngrediente(nombreIng)
+                    textSize = 32f
+                    gravity = android.view.Gravity.CENTER
+                    layoutParams = android.widget.FrameLayout.LayoutParams(
+                        android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                        android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                }
+
+                val badgeCheck = TextView(this).apply {
+                    text = "✓"
+                    textSize = 11f
+                    gravity = android.view.Gravity.CENTER
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    val size = (22 * density).toInt()
+                    layoutParams = android.widget.FrameLayout.LayoutParams(size, size).apply {
+                        gravity = android.view.Gravity.TOP or android.view.Gravity.START
+                        topMargin = (7 * density).toInt()
+                        marginStart = (7 * density).toInt()
+                    }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                    }
+                }
+
+                val cantidadDefault = when {
+                    nombreIng.contains("huevo", true) -> "9.7 kg"
+                    nombreIng.contains("arroz", true) -> "8.4 kg"
+                    nombreIng.contains("tomate", true) -> "3.6 kg"
+                    nombreIng.contains("cebolla", true) -> "1.8 kg"
+                    nombreIng.contains("leche", true) -> "31.0 L"
+                    else -> "2.5 kg"
+                }
+
+                val tvNombre = TextView(this).apply {
+                    text = nombreIng
+                    setTextColor(android.graphics.Color.parseColor("#1E293B"))
+                    textSize = 12f
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    gravity = android.view.Gravity.CENTER
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setPadding((4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt(), 0)
+                }
+
+                val tvCant = TextView(this).apply {
+                    text = cantidadDefault
+                    setTextColor(android.graphics.Color.parseColor("#2B5424"))
+                    textSize = 10.5f
+                    gravity = android.view.Gravity.CENTER
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                }
+
+                fun aplicarEstadoVisual() {
+                    val bgOval = badgeCheck.background as android.graphics.drawable.GradientDrawable
+                    if (marcado) {
+                        squareCard.setCardBackgroundColor(android.graphics.Color.parseColor("#E6EDE2"))
+                        squareCard.strokeColor = android.graphics.Color.parseColor("#2B5424")
+                        bgOval.setColor(android.graphics.Color.parseColor("#2B5424"))
+                        badgeCheck.setTextColor(android.graphics.Color.WHITE)
+                    } else {
+                        squareCard.setCardBackgroundColor(android.graphics.Color.WHITE)
+                        squareCard.strokeColor = android.graphics.Color.parseColor("#E2E8F0")
+                        bgOval.setColor(android.graphics.Color.parseColor("#F1F5F9"))
+                        badgeCheck.setTextColor(android.graphics.Color.parseColor("#94A3B8"))
+                    }
+                }
+
+                aplicarEstadoVisual()
+
+                squareCard.setOnClickListener {
+                    marcado = !marcado
+                    prefs.edit().putBoolean(keyCheck, marcado).apply()
+                    aplicarEstadoVisual()
+                }
+
+                boxContent.addView(tvEmoji)
+                boxContent.addView(badgeCheck)
+                squareCard.addView(boxContent)
+                colCard.addView(squareCard)
+                colCard.addView(tvNombre)
+                colCard.addView(tvCant)
+                rowLayout.addView(colCard)
             }
-            itemBinding.tvDescripcionIngrediente.text = descripcion
+            contenedor.addView(rowLayout)
+        }
+    }
 
-            contenedor.addView(itemBinding.root)
+    private fun obtenerIconoIngrediente(nombre: String): String {
+        val n = nombre.lowercase().trim()
+        return when {
+            n.contains("huevo") -> "🥚"
+            n.contains("arroz") -> "🍚"
+            n.contains("pollo") -> "🍗"
+            n.contains("carne") || n.contains("res") || n.contains("cerdo") -> "🥩"
+            n.contains("leche") || n.contains("yogurt") -> "🥛"
+            n.contains("queso") || n.contains("cuajada") -> "🧀"
+            n.contains("tomate") -> "🍅"
+            n.contains("cebolla") -> "🧅"
+            n.contains("ajo") -> "🧄"
+            n.contains("papa") -> "🥔"
+            n.contains("zanahoria") -> "🥕"
+            n.contains("aceite") || n.contains("mantequilla") -> "🫒"
+            n.contains("sal") || n.contains("azucar") || n.contains("azúcar") -> "🧂"
+            n.contains("oregano") || n.contains("orégano") || n.contains("cilantro") || n.contains("espinaca") || n.contains("lechuga") -> "🌿"
+            n.contains("frijol") || n.contains("fríjol") || n.contains("lenteja") -> "🫘"
+            n.contains("manzana") || n.contains("banano") || n.contains("fruta") -> "🍎"
+            n.contains("pan") || n.contains("harina") || n.contains("torta") || n.contains("pasta") -> "🌾"
+            n.contains("aji") || n.contains("ají") || n.contains("pimenton") || n.contains("pimentón") -> "🫑"
+            else -> "🥣"
         }
     }
 

@@ -201,24 +201,6 @@
                                     android:textColor="#64748B"
                                     android:textSize="12sp" />
 
-                                <!-- BOTÓN ASIGNAR ESTACIÓN (AMARILLO SUAVE #FEF9E7 CON BORDE DORADO) -->
-                                <com.google.android.material.button.MaterialButton
-                                    style="@style/Widget.Material3.Button.OutlinedButton"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="36dp"
-                                    android:layout_marginTop="8dp"
-                                    android:insetTop="0dp"
-                                    android:insetBottom="0dp"
-                                    android:text="Asignar estación"
-                                    android:textAllCaps="false"
-                                    android:textColor="#7A5500"
-                                    android:textSize="11.5sp"
-                                    android:textStyle="bold"
-                                    app:backgroundTint="#FEF9E7"
-                                    app:cornerRadius="10dp"
-                                    app:strokeColor="#F4B41F"
-                                    app:strokeWidth="1dp" />
-
                             </LinearLayout>
 
                         </LinearLayout>
@@ -229,13 +211,13 @@
 
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- TÍTULO: TABLA DE INGREDIENTES Y SAZÓN -->
+            <!-- TÍTULO: INGREDIENTES DEL COMPONENTE -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="18dp"
-                android:text="Tabla de Ingredientes y Sazón"
-                android:textColor="#1E293B"
+                android:text="Ingredientes para tu preparación"
+                android:textColor="#1B3317"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
@@ -243,7 +225,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Nombre, marca y función de sabor para dar sazón al plato"
+                android:text="Toca cada ingrediente para marcarlo como listo"
                 android:textColor="#64748B"
                 android:textSize="12sp" />
 
@@ -300,11 +282,12 @@
 
             </LinearLayout>
 
-            <!-- ENCABEZADO DE TABLA (BANNER VERDE OSCURO #1B3317) -->
+            <!-- ENCABEZADO DE TABLA (OCULTO PARA DISEÑO EN CUADRÍCULA) -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
+                android:visibility="gone"
                 app:cardBackgroundColor="#1B3317"
                 app:cardCornerRadius="12dp"
                 app:cardElevation="1dp"

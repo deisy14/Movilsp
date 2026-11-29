@@ -80,15 +80,19 @@ object NavigationHelper {
         bottomBarBg?.post {
             val width = bottomBarBg.width.toFloat()
             if (width > 0) {
-                bottomBarBg.drawNotch = true
-                val targetX = when (tabActual) {
-                    Tab.INICIO -> width * 0.10f
-                    Tab.ASIGNADAS -> width * 0.30f
-                    Tab.INVENTARIO -> width * 0.50f
-                    Tab.AVISOS -> width * 0.70f
-                    Tab.PERFIL -> width * 0.90f
+                if (tabActual == Tab.AVISOS) {
+                    bottomBarBg.drawNotch = false
+                } else {
+                    bottomBarBg.drawNotch = true
+                    val targetX = when (tabActual) {
+                        Tab.INICIO -> width * 0.125f
+                        Tab.ASIGNADAS -> width * 0.375f
+                        Tab.INVENTARIO -> width * 0.625f
+                        Tab.PERFIL -> width * 0.875f
+                        Tab.AVISOS -> width * 0.875f
+                    }
+                    bottomBarBg.notchX = targetX
                 }
-                bottomBarBg.notchX = targetX
             }
         }
 

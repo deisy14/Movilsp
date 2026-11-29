@@ -8,8 +8,8 @@
     app:cardBackgroundColor="#FFFFFF"
     app:cardCornerRadius="24dp"
     app:cardElevation="8dp"
-    app:strokeColor="#F4B41F"
-    app:strokeWidth="1.5dp">
+    app:strokeColor="#E2E8F0"
+    app:strokeWidth="1dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -41,8 +41,8 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="PRIMARIA (JARDÍN A 5°) Y SECUNDARIA/BACHILLERATO (6° A 11°)."
-                    android:textColor="#92400E"
+                    android:text="PRIMARIA (JARDÍN A 5°) Y SECUNDARIA (6° A 11°)"
+                    android:textColor="#64748B"
                     android:textSize="10sp"
                     android:textStyle="bold" />
 
@@ -134,14 +134,14 @@
 
         </LinearLayout>
 
-        <!-- ENCABEZADO DE TABLA (BANNER VERDE OSCURO #1B3317 Y TEXTO BLANCO) -->
+        <!-- ENCABEZADO DE TABLA (VERDE SIRAE #2B5424) -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            app:cardBackgroundColor="#1B3317"
+            app:cardBackgroundColor="#2B5424"
             app:cardCornerRadius="12dp"
-            app:cardElevation="1dp"
+            app:cardElevation="0dp"
             app:strokeWidth="0dp">
 
             <LinearLayout
@@ -376,16 +376,16 @@
 
         </ScrollView>
 
-        <!-- TARJETA RESUMEN (AMARILLO SUAVE #FEF9E7) -->
+        <!-- TARJETA RESUMEN (VERDE SUAVE SIRAE #F7FAF5) -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            app:cardBackgroundColor="#FEF9E7"
-            app:cardCornerRadius="16dp"
+            android:layout_marginTop="12dp"
+            app:cardBackgroundColor="#F7FAF5"
+            app:cardCornerRadius="14dp"
             app:cardElevation="0dp"
-            app:strokeColor="#F4B41F"
-            app:strokeWidth="1.5dp">
+            app:strokeColor="#C6D6BF"
+            app:strokeWidth="1dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -397,8 +397,8 @@
                     android:id="@+id/txtTotalEstudiantesCalculado"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Total Estudiantes: 165 (Primaria: 99 | Secundaria: 66)"
-                    android:textColor="#1E293B"
+                    android:text="Total Estudiantes: 0"
+                    android:textColor="#1B3317"
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
@@ -407,8 +407,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="3dp"
-                    android:text="Gramaje total estimado: 49.8 kg a cocinar"
-                    android:textColor="#92400E"
+                    android:text="Gramaje total estimado: 0.0 kg a cocinar"
+                    android:textColor="#2B5424"
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
@@ -421,10 +421,10 @@
             android:layout_width="match_parent"
             android:layout_height="48dp"
             android:layout_marginTop="14dp"
-            android:backgroundTint="#F4B41F"
+            android:backgroundTint="#2B5424"
             android:text="Entendido"
             android:textAllCaps="false"
-            android:textColor="#1B3317"
+            android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:textStyle="bold"
             app:cornerRadius="14dp"

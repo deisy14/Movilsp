@@ -101,7 +101,8 @@
                             android:layout_marginTop="2dp"
                             android:text="Manipuladora de Alimentos"
                             android:textColor="#A8C5A0"
-                            android:textSize="12.5sp" />
+                            android:textSize="12.5sp"
+                            android:visibility="gone" />
 
                     </LinearLayout>
 
@@ -186,11 +187,12 @@
                         android:layout_marginTop="2dp"
                         android:text="Selecciona jornada y tiempo de comida"
                         android:textColor="#64748B"
-                        android:textSize="11.5sp" />
+                        android:textSize="11.5sp"
+                        android:visibility="gone" />
 
                 </LinearLayout>
 
-                <!-- SELECTOR PILL MAÑANA / TARDE -->
+                <!-- SELECTOR PILL MAÑANA / TARDE (OCULTO) -->
                 <LinearLayout
                     android:id="@+id/contenedorJornadasInicio"
                     android:layout_width="140dp"
@@ -198,6 +200,7 @@
                     android:background="@android:color/transparent"
                     android:orientation="horizontal"
                     android:padding="2dp"
+                    android:visibility="gone"
                     app:layout_constraintTop_toTopOf="parent"
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintEnd_toEndOf="parent">
@@ -233,14 +236,15 @@
 
             </androidx.constraintlayout.widget.ConstraintLayout>
 
-            <!-- SUB-HEADER: TIEMPOS DE COMIDA + VER MENÚ COMPLETO -->
+            <!-- SUB-HEADER: TIEMPOS DE COMIDA (OCULTO) -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="20dp"
                 android:layout_marginTop="16dp"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:visibility="gone">
 
                 <TextView
                     android:layout_width="0dp"
@@ -260,7 +264,8 @@
                     android:text="Ver menú completo ›"
                     android:textColor="#2B5424"
                     android:textSize="12.5sp"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    android:visibility="gone" />
 
             </LinearLayout>
 
@@ -487,6 +492,7 @@
                             android:textColor="#166534"
                             android:textSize="11sp"
                             android:textStyle="bold"
+                            android:visibility="gone"
                             app:layout_constraintTop_toTopOf="parent"
                             app:layout_constraintBottom_toBottomOf="parent"
                             app:layout_constraintStart_toStartOf="parent" />
@@ -522,7 +528,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginStart="4dp"
                                 tools:text="07:00 - 08:15"
-                                android:text="07:00 - 08:15"
+                                android:text="—"
                                 android:textColor="#475569"
                                 android:textSize="12sp"
                                 android:textStyle="bold" />
@@ -578,8 +584,8 @@
                                     android:layout_height="wrap_content"
                                     android:ellipsize="end"
                                     android:maxLines="2"
-                                    tools:text="Yogurt"
-                                    android:text="Yogurt"
+                                    tools:text="Proteico"
+                                    android:text="Cargando..."
                                     android:textColor="#0F172A"
                                     android:textSize="18sp"
                                     android:textStyle="bold" />
@@ -600,37 +606,30 @@
 
                         </LinearLayout>
 
-                        <!-- CAJA MENTA CON COMPONENTE Y BORDE IZQUIERDO VERDE -->
+                        <!-- INFO COMPONENTE Y ESTADO (SOLO INFORMATIVO, SIN ESTILO DE BOTÓN) -->
                         <com.google.android.material.card.MaterialCardView
                             android:id="@+id/cardAccesoAsignadas"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="12dp"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:foreground="?attr/selectableItemBackground"
-                            app:cardBackgroundColor="#E6EDE2"
-                            app:cardCornerRadius="14dp"
+                            android:layout_marginTop="10dp"
+                            android:clickable="false"
+                            android:focusable="false"
+                            app:cardBackgroundColor="@android:color/transparent"
+                            app:cardCornerRadius="0dp"
                             app:cardElevation="0dp"
-                            app:strokeColor="#C6D6BF"
-                            app:strokeWidth="1dp">
+                            app:strokeWidth="0dp">
 
                             <LinearLayout
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:orientation="horizontal">
 
-                                <View
-                                    android:layout_width="4dp"
-                                    android:layout_height="match_parent"
-                                    android:background="#2B5424" />
-
                                 <LinearLayout
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     android:orientation="vertical"
-                                    android:padding="12dp">
+                                    android:paddingVertical="4dp">
 
                                     <TextView
                                         android:id="@+id/tvSubtituloBebida"
@@ -648,7 +647,7 @@
                                         android:layout_height="wrap_content"
                                         android:layout_marginTop="2dp"
                                         tools:text="165 raciones calculadas · Primaria 99 · Sec. 66"
-                                        android:text="Consultando raciones..."
+                                        android:text="Cargando raciones..."
                                         android:textColor="#334155"
                                         android:textSize="12sp" />
 
@@ -669,7 +668,7 @@
 
                         </com.google.android.material.card.MaterialCardView>
 
-                        <!-- BOTÓN VER PREPARACIÓN (VERDE INSTITUCIONAL) -->
+                        <!-- BOTÓN VER PREPARACIÓN (OCULTO) -->
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnVerPreparacion"
                             android:layout_width="match_parent"
@@ -680,6 +679,7 @@
                             android:textColor="#FFFFFF"
                             android:textSize="14sp"
                             android:textStyle="bold"
+                            android:visibility="gone"
                             app:cornerRadius="24dp"
                             app:elevation="0dp" />
 
@@ -792,7 +792,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             tools:text="Prim: 99 · Sec: 66"
-                            android:text="Prim: 99 · Sec: 66"
+                            android:text="Sin registro aún"
                             android:textColor="#64748B"
                             android:textSize="11.5sp" />
 
@@ -885,9 +885,9 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            tools:text="✓ 2/4 etapas"
-                            android:text="✓ 2/4 etapas"
-                            android:textColor="#16A34A"
+                            tools:text="1/3 etapas (Por hacer)"
+                            android:text="1/3 etapas (Por hacer)"
+                            android:textColor="#2B5424"
                             android:textSize="11.5sp"
                             android:textStyle="bold" />
 
