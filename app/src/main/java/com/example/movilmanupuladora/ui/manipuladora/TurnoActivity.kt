@@ -92,7 +92,7 @@ class TurnoActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 // Sincronizar desde la nube para que aparezca la asignación más reciente hecha por la Jefa
-                PreparacionSyncManager.sincronizarDesdeBackend(this@TurnoActivity)
+                PreparacionSyncManager.sincronizarDesdeBackend(this@TurnoActivity, forzar = true)
 
                 val todas = PreparacionSyncManager.obtenerMisAsignaciones(this@TurnoActivity)
                 val pendientes = todas.filter {
