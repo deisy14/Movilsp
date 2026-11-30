@@ -29,6 +29,9 @@ import com.example.movilmanupuladora.utils.PreparacionSyncManager
 import com.example.movilmanupuladora.utils.SedeContratoManager
 import com.example.movilmanupuladora.utils.SessionManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -676,7 +679,16 @@ class MenuDelDiaMesActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             try {
-                var totalPlatosEnviados = 0
+                data class EnvioMenuMes(
+                    val fClave: String,
+                    val numMenu: Int,
+                    val serv: String,
+                    val plato: String,
+                    val idPlato: Int,
+                    val idSeccion: Int,
+                    val idJornada: Int
+                )
+                val envios = mutableListOf<EnvioMenuMes>()
                 for (d in dias) {
                     val fClave = sdfClave.format(d.time)
                     val semanaDelAnio = d.get(Calendar.WEEK_OF_YEAR)
@@ -692,77 +704,37 @@ class MenuDelDiaMesActivity : AppCompatActivity() {
                     }
                     val numMenu = (indiceSemana * 5) + diaIndice + 1
 
-                    // 1. Desayuno (id_seccion = 1)
-                    val des = sessionManager.getPlatoDiaServicio(this@MenuDelDiaMesActivity, fClave, "Desayuno")
-                    val idDes = sessionManager.getPlatoDiaServicioId(this@MenuDelDiaMesActivity, fClave, "Desayuno")
-                    if (!des.isNullOrBlank()) {
-                        PreparacionSyncManager.guardarPlatoServicio(this@MenuDelDiaMesActivity, "Desayuno", des, idDes, fClave)
-                        try {
-                            val body = mapOf(
-                                "id_jornada" to 1,
-                                "fecha" to fClave,
-                                "ninos_presentes" to 120,
-                                "id_contrato" to 1,
-                                "id_seccion" to 1,
-                                "id_sede" to idSede,
-                                "id_plato" to (idDes.takeIf { it > 0 }),
-                                "estado" to "Programado",
-                                "informacion_nutricional" to "[SEDE:$idSede] [MENU_CICLO:$numMenu] [Elegido Jefa] $des"
-                            )
-                            RetrofitClient.apiService.registrarMenu(body)
-                            totalPlatosEnviados++
-                        } catch (ePost: Exception) {
-                            Log.w("MenuDelDia", "Error post menu Desayuno: ${ePost.message}")
+                    listOf(
+                        Triple("Desayuno", 1, 1),
+                        Triple("Almuerzo", 2, 5),
+                        Triple("Merienda", 3, 5)
+                    ).forEach { (serv, idSec, idJor) ->
+                        val plato = sessionManager.getPlatoDiaServicio(this@MenuDelDiaMesActivity, fClave, serv)
+                        val idPlato = sessionManager.getPlatoDiaServicioId(this@MenuDelDiaMesActivity, fClave, serv)
+                        if (!plato.isNullOrBlank()) {
+                            envios.add(EnvioMenuMes(fClave, numMenu, serv, plato, idPlato, idSec, idJor))
                         }
                     }
+                }
 
-                    // 2. Almuerzo (id_seccion = 2)
-                    val alm = sessionManager.getPlatoDiaServicio(this@MenuDelDiaMesActivity, fClave, "Almuerzo")
-                    val idAlm = sessionManager.getPlatoDiaServicioId(this@MenuDelDiaMesActivity, fClave, "Almuerzo")
-                    if (!alm.isNullOrBlank()) {
-                        PreparacionSyncManager.guardarPlatoServicio(this@MenuDelDiaMesActivity, "Almuerzo", alm, idAlm, fClave)
-                        try {
-                            val body = mapOf(
-                                "id_jornada" to 5,
-                                "fecha" to fClave,
-                                "ninos_presentes" to 120,
-                                "id_contrato" to 1,
-                                "id_seccion" to 2,
-                                "id_sede" to idSede,
-                                "id_plato" to (idAlm.takeIf { it > 0 }),
-                                "estado" to "Programado",
-                                "informacion_nutricional" to "[SEDE:$idSede] [MENU_CICLO:$numMenu] [Elegido Jefa] $alm"
-                            )
-                            RetrofitClient.apiService.registrarMenu(body)
-                            totalPlatosEnviados++
-                        } catch (ePost: Exception) {
-                            Log.w("MenuDelDia", "Error post menu Almuerzo: ${ePost.message}")
-                        }
+                var totalPlatosEnviados = 0
+                for (lote in envios.chunked(4)) {
+                    val exitos = coroutineScope {
+                        lote.map { item ->
+                            async {
+                                val ok = PreparacionSyncManager.guardarPlatoServicio(
+                                    this@MenuDelDiaMesActivity,
+                                    item.serv,
+                                    item.plato,
+                                    item.idPlato,
+                                    item.fClave,
+                                    estadoMenu = "Pendiente"
+                                )
+                                if (ok) 1 else 0
+                            }
+                        }.awaitAll()
                     }
-
-                    // 3. Merienda (id_seccion = 3)
-                    val mer = sessionManager.getPlatoDiaServicio(this@MenuDelDiaMesActivity, fClave, "Merienda")
-                    val idMer = sessionManager.getPlatoDiaServicioId(this@MenuDelDiaMesActivity, fClave, "Merienda")
-                    if (!mer.isNullOrBlank()) {
-                        PreparacionSyncManager.guardarPlatoServicio(this@MenuDelDiaMesActivity, "Merienda", mer, idMer, fClave)
-                        try {
-                            val body = mapOf(
-                                "id_jornada" to 5,
-                                "fecha" to fClave,
-                                "ninos_presentes" to 120,
-                                "id_contrato" to 1,
-                                "id_seccion" to 3,
-                                "id_sede" to idSede,
-                                "id_plato" to (idMer.takeIf { it > 0 }),
-                                "estado" to "Programado",
-                                "informacion_nutricional" to "[SEDE:$idSede] [MENU_CICLO:$numMenu] [Elegido Jefa] $mer"
-                            )
-                            RetrofitClient.apiService.registrarMenu(body)
-                            totalPlatosEnviados++
-                        } catch (ePost: Exception) {
-                            Log.w("MenuDelDia", "Error post menu Merienda: ${ePost.message}")
-                        }
-                    }
+                    totalPlatosEnviados += exitos.sum()
                 }
 
                 // Notificación al Supervisor

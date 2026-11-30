@@ -887,6 +887,9 @@ class ManipuladorasAsignadasActivity : AppCompatActivity() {
 
         // Ejecutar en CoroutineScope(Dispatchers.Main) asegurando que no se cancele por el ciclo de vida
         CoroutineScope(Dispatchers.Main).launch {
+            val animJob = com.example.movilmanupuladora.utils.ButtonLoadingHelper.iniciarAnimacionPuntos(
+                this, btnGuardar, "Sincronizando con el equipo..."
+            )
             try {
                 withTimeoutOrNull(6000) {
                     PreparacionSyncManager.guardarPlatoYAsignacionesCompleto(
@@ -902,6 +905,8 @@ class ManipuladorasAsignadasActivity : AppCompatActivity() {
                     "ManipuladorasAsignadas",
                     "Error guardando asignaciones: ${e.message}"
                 )
+            } finally {
+                animJob.cancel()
             }
 
             Toast.makeText(

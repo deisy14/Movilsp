@@ -496,6 +496,31 @@ class SessionManager(context: Context) {
         return jEst ?: ""
     }
 
+    fun savePlatoRechazadoDiaServicio(context: Context, fecha: String, servicio: String, nombrePlato: String) {
+        val servKey = when (servicio.lowercase()) {
+            "desayuno" -> "desayuno"
+            "almuerzo" -> "almuerzo"
+            "merienda" -> "merienda"
+            else -> "desayuno"
+        }
+        val key = "${clavePlanDiaSede(fecha, servKey)}_rechazado_plato"
+        val prefs = context.getSharedPreferences("ManipuladoraJefe", Context.MODE_PRIVATE).edit()
+        if (nombrePlato.isBlank()) prefs.remove(key) else prefs.putString(key, nombrePlato.trim())
+        prefs.apply()
+    }
+
+    fun getPlatoRechazadoDiaServicio(context: Context, fecha: String, servicio: String): String {
+        val servKey = when (servicio.lowercase()) {
+            "desayuno" -> "desayuno"
+            "almuerzo" -> "almuerzo"
+            "merienda" -> "merienda"
+            else -> "desayuno"
+        }
+        val key = "${clavePlanDiaSede(fecha, servKey)}_rechazado_plato"
+        return context.getSharedPreferences("ManipuladoraJefe", Context.MODE_PRIVATE)
+            .getString(key, null) ?: ""
+    }
+
     /**
      * Retorna true si el día tiene al menos un plato ya enviado al supervisor
      * que aún está pendiente de aprobación (excluye Borrador y Aprobado).

@@ -98,7 +98,9 @@ class RedactarAvisoJefaActivity : AppCompatActivity() {
         lifecycleScope.launch {
             enviando = true
             binding.btnEnviarAviso.isEnabled = false
-            binding.btnEnviarAviso.text = "Enviando..."
+            val animJob = com.example.movilmanupuladora.utils.ButtonLoadingHelper.iniciarAnimacionPuntos(
+                this, binding.btnEnviarAviso, "Enviando..."
+            )
 
             try {
                 val tipoTexto = "text/plain".toMediaTypeOrNull()
@@ -146,6 +148,7 @@ class RedactarAvisoJefaActivity : AppCompatActivity() {
                     Toast.LENGTH_LONG
                 ).show()
             } finally {
+                animJob.cancel()
                 enviando = false
                 binding.btnEnviarAviso.isEnabled = true
                 binding.btnEnviarAviso.text = "Enviar aviso al Administrador"

@@ -139,12 +139,14 @@ class InicioJefaActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val idSede = sessionManager.getSedeId().takeIf { it > 0 }
             val sedeNombre = sessionManager.getSedeNombre()
-            // Lanzar sincronizaciones independientes en paralelo para cargar el inicio más rápido
+            // Lanzar todas las sincronizaciones en paralelo real (sin duplicar llamadas ni encadenar en serie)
             launch {
                 try {
                     ManipuladorasManager.cargarDesdeBackend(this@InicioJefaActivity, idSede, sedeNombre)
                     actualizarResumen()
                 } catch (_: Exception) { }
+            }
+            launch {
                 try {
                     NotificacionesJefaManager.sincronizarNotificacionesDelBackend(this@InicioJefaActivity)
                     actualizarBadgeNotificaciones()
@@ -162,9 +164,13 @@ class InicioJefaActivity : AppCompatActivity() {
                     val res = RetrofitClient.apiService.obtenerPlatos()
                     if (res.isSuccessful && !res.body().isNullOrEmpty()) {
                         MenuPaeCatalog.registrarPlatosDesdeBackend(res.body()!!)
+                        actualizarPlatosVisuales()
                     }
+                } catch (_: Exception) { }
+            }
+            launch {
+                try {
                     PreparacionSyncManager.sincronizarDesdeBackend(this@InicioJefaActivity)
-                    PreparacionSyncManager.sincronizarMenusPorFechaDesdeBackend(this@InicioJefaActivity)
                     actualizarPlatosVisuales()
                 } catch (_: Exception) { }
             }

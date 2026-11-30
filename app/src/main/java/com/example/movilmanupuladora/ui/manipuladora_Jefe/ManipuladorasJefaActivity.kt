@@ -725,6 +725,9 @@ class ManipuladorasJefaActivity : AppCompatActivity() {
         binding.btnAsignarTurnos.text = "Guardando turno..."
 
         lifecycleScope.launch {
+            val animJob = com.example.movilmanupuladora.utils.ButtonLoadingHelper.iniciarAnimacionPuntos(
+                this, binding.btnAsignarTurnos, "Guardando turno..."
+            )
             try {
                 // 1. Guardar turno en preferencias locales marcando que ya tiene turno asignado
                 val prefs = getSharedPreferences("TURNO_PAE", MODE_PRIVATE)
@@ -791,6 +794,7 @@ class ManipuladorasJefaActivity : AppCompatActivity() {
                 ).show()
                 establecerModoEdicion(editable = false)
             } finally {
+                animJob.cancel()
                 binding.btnAsignarTurnos.isEnabled = true
                 binding.btnAsignarTurnos.text = "Asignar turnos"
             }

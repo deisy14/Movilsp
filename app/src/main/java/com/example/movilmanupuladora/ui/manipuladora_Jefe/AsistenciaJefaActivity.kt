@@ -26,6 +26,9 @@ import com.example.movilmanupuladora.utils.PreparacionSyncManager
 import com.example.movilmanupuladora.utils.SedeContratoManager
 import com.example.movilmanupuladora.utils.SessionManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -114,26 +117,10 @@ class AsistenciaJefaActivity : AppCompatActivity() {
     }
 
     private fun cargarAsistenciaGuardada() {
-        val hoyStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-        if (fechaHoy != hoyStr) return
-
-        val p = AsistenciaManager.obtenerPrimaria(this)
-        val s = AsistenciaManager.obtenerSecundaria(this)
-        val totM = AsistenciaManager.obtenerManana(this)
-        val totT = AsistenciaManager.obtenerTarde(this)
-
-        if (p > 0 || s > 0) {
-            primariaManana = p
-            secundariaManana = s
-        } else if (totM > 0) {
-            primariaManana = (totM * 0.6).toInt()
-            secundariaManana = totM - primariaManana
-        }
-
-        if (totT > 0) {
-            primariaTarde = (totT * 0.6).toInt()
-            secundariaTarde = totT - primariaTarde
-        }
+        primariaManana = AsistenciaManager.obtenerPrimariaFechaJornada(this, fechaHoy, "MANANA")
+        secundariaManana = AsistenciaManager.obtenerSecundariaFechaJornada(this, fechaHoy, "MANANA")
+        primariaTarde = AsistenciaManager.obtenerPrimariaFechaJornada(this, fechaHoy, "TARDE")
+        secundariaTarde = AsistenciaManager.obtenerSecundariaFechaJornada(this, fechaHoy, "TARDE")
     }
 
     private fun cargarAsistenciaDelBackend() {
@@ -141,38 +128,11 @@ class AsistenciaJefaActivity : AppCompatActivity() {
             try {
                 sessionManager.fetchAuthToken()
 
-                if (esFechaHoy) {
-                    // 1. Solo para HOY sincronizar desde Turnos e inicializar con datos del día actual
-                    PreparacionSyncManager.sincronizarDesdeBackend(this@AsistenciaJefaActivity)
-                    val pSync = AsistenciaManager.obtenerPrimaria(this@AsistenciaJefaActivity)
-                    val sSync = AsistenciaManager.obtenerSecundaria(this@AsistenciaJefaActivity)
-                    val totMSync = AsistenciaManager.obtenerManana(this@AsistenciaJefaActivity)
-                    val totTSync = AsistenciaManager.obtenerTarde(this@AsistenciaJefaActivity)
-
-                    if (pSync > 0 || sSync > 0) {
-                        primariaManana = pSync
-                        secundariaManana = sSync
-                    } else if (totMSync > 0) {
-                        primariaManana = (totMSync * 0.6).toInt()
-                        secundariaManana = totMSync - primariaManana
-                    } else {
-                        primariaManana = 0
-                        secundariaManana = 0
-                    }
-                    if (totTSync > 0) {
-                        primariaTarde = (totTSync * 0.6).toInt()
-                        secundariaTarde = totTSync - primariaTarde
-                    } else {
-                        primariaTarde = 0
-                        secundariaTarde = 0
-                    }
-                } else {
-                    // Para fechas anteriores/diferentes a hoy, cargar solo lo guardado para ESA fecha
-                    primariaManana = AsistenciaManager.obtenerPrimariaFecha(this@AsistenciaJefaActivity, fechaHoy)
-                    secundariaManana = AsistenciaManager.obtenerSecundariaFecha(this@AsistenciaJefaActivity, fechaHoy)
-                    primariaTarde = 0
-                    secundariaTarde = 0
-                }
+                // Cargar lo guardado localmente para ESA fecha y jornada (sin inyectar datos de Turnos)
+                primariaManana = AsistenciaManager.obtenerPrimariaFechaJornada(this@AsistenciaJefaActivity, fechaHoy, "MANANA")
+                secundariaManana = AsistenciaManager.obtenerSecundariaFechaJornada(this@AsistenciaJefaActivity, fechaHoy, "MANANA")
+                primariaTarde = AsistenciaManager.obtenerPrimariaFechaJornada(this@AsistenciaJefaActivity, fechaHoy, "TARDE")
+                secundariaTarde = AsistenciaManager.obtenerSecundariaFechaJornada(this@AsistenciaJefaActivity, fechaHoy, "TARDE")
 
                 // 2. Identificar IDs de grados válidos del catálogo en el backend (por cada grado individual)
                 val gradosRes = asistenciaRepository.obtenerGrados()
@@ -249,8 +209,12 @@ class AsistenciaJefaActivity : AppCompatActivity() {
                             }
                         }
 
-                        primariaManana = sumPrim
-                        secundariaManana = sumSec
+                        val tieneTardeLocal = primariaTarde > 0 || secundariaTarde > 0
+                        val tieneMananaLocal = primariaManana > 0 || secundariaManana > 0
+                        if (!tieneTardeLocal && !tieneMananaLocal) {
+                            primariaManana = sumPrim
+                            secundariaManana = sumSec
+                        }
                         idAsistenciaPrimariaManana = idAsistenciaPorGradoId[idGradoPrimaria]
                         idAsistenciaSecundariaManana = idAsistenciaPorGradoId[idGradoSecundaria]
 
@@ -258,19 +222,25 @@ class AsistenciaJefaActivity : AppCompatActivity() {
                             val existenteLocal = AsistenciaManager.obtenerDetalleGradosFecha(this@AsistenciaJefaActivity, fechaHoy)
                             val sumaLocal = existenteLocal.values.sumOf { it.toIntOrNull() ?: 0 }
                             // Solo sobreescribir detalle local si backend tiene desglose multi-grado o no había detalle local
-                            if (detalleReconstruido.size > 2 || sumaLocal == 0) {
+                            if (!tieneTardeLocal && (detalleReconstruido.size > 2 || sumaLocal == 0)) {
                                 AsistenciaManager.guardarDetalleGradosFecha(this@AsistenciaJefaActivity, fechaHoy, detalleReconstruido)
                             }
                         }
                     }
 
-                    val totalCalculado = primariaManana + secundariaManana
+                    val totalCalculado = primariaManana + secundariaManana + primariaTarde + secundariaTarde
                     if (totalCalculado > 0) {
-                        AsistenciaManager.guardarTotalFecha(this@AsistenciaJefaActivity, fechaHoy, primariaManana, secundariaManana)
+                        AsistenciaManager.guardarTotalFecha(
+                            this@AsistenciaJefaActivity,
+                            fechaHoy,
+                            primariaManana + primariaTarde,
+                            secundariaManana + secundariaTarde
+                        )
                         if (esFechaHoy) {
                             AsistenciaManager.guardarPrimaria(this@AsistenciaJefaActivity, primariaManana)
                             AsistenciaManager.guardarSecundaria(this@AsistenciaJefaActivity, secundariaManana)
-                            AsistenciaManager.guardarManana(this@AsistenciaJefaActivity, totalCalculado)
+                            AsistenciaManager.guardarManana(this@AsistenciaJefaActivity, primariaManana + secundariaManana)
+                            AsistenciaManager.guardarTarde(this@AsistenciaJefaActivity, primariaTarde + secundariaTarde)
                         }
                     }
                 }
@@ -460,8 +430,8 @@ class AsistenciaJefaActivity : AppCompatActivity() {
             layoutSecundaria.visibility = View.VISIBLE
         }
 
-        // Cargar los valores guardados previamente para la fecha seleccionada
-        val detalle = AsistenciaManager.obtenerDetalleGradosFecha(this, fechaHoy)
+        // Cargar los valores guardados previamente para la fecha y jornada seleccionada
+        val detalle = AsistenciaManager.obtenerDetalleGradosFechaJornada(this, fechaHoy, jornadaActual)
         edtJardin.setText(detalle["jar"].orEmpty())
         edtP1.setText(detalle["p1"].orEmpty())
         edtP2.setText(detalle["p2"].orEmpty())
@@ -564,12 +534,12 @@ class AsistenciaJefaActivity : AppCompatActivity() {
             val totalSecundaria = s6 + s7 + s8 + s9 + s10 + s11
             val total = totalPrimaria + totalSecundaria
 
-            // Persistir los campos vacíos o con números en el gestor local
+            // Persistir los campos vacíos o con números en el gestor local para la fecha y jornada actual
             val mapaDetalle = mapOf(
                 "jar" to strJar, "p1" to strP1, "p2" to strP2, "p3" to strP3, "p4" to strP4, "p5" to strP5,
                 "s6" to strS6, "s7" to strS7, "s8" to strS8, "s9" to strS9, "s10" to strS10, "s11" to strS11
             )
-            AsistenciaManager.guardarDetalleGradosFecha(this@AsistenciaJefaActivity, fechaHoy, mapaDetalle)
+            AsistenciaManager.guardarDetalleGradosFechaJornada(this@AsistenciaJefaActivity, fechaHoy, jornadaActual, mapaDetalle)
 
             val detalleInt = mapOf(
                 "jar" to jar, "p1" to p1, "p2" to p2, "p3" to p3, "p4" to p4, "p5" to p5,
@@ -612,7 +582,7 @@ class AsistenciaJefaActivity : AppCompatActivity() {
         binding.btnRegistrarAsistencia.isEnabled = false
         binding.btnRegistrarAsistencia.text = "Guardando asistencia..."
 
-        // 1. Guardar localmente para la fecha seleccionada (y solo tocar los totales de hoy si es hoy)
+        // 1. Guardar localmente para la fecha y jornada seleccionada (y solo tocar los totales de hoy si es hoy)
         if (jornadaActual == "MANANA") {
             primariaManana = totalPrimaria
             secundariaManana = totalSecundaria
@@ -622,18 +592,32 @@ class AsistenciaJefaActivity : AppCompatActivity() {
             secundariaTarde = totalSecundaria
             if (esFechaHoy) AsistenciaManager.guardarTarde(this@AsistenciaJefaActivity, total)
         }
-        AsistenciaManager.guardarTotalFecha(this@AsistenciaJefaActivity, fechaHoy, totalPrimaria, totalSecundaria)
+        AsistenciaManager.guardarTotalFechaJornada(this@AsistenciaJefaActivity, fechaHoy, jornadaActual, totalPrimaria, totalSecundaria)
         if (esFechaHoy) {
             AsistenciaManager.guardarPrimaria(this@AsistenciaJefaActivity, totalPrimaria)
             AsistenciaManager.guardarSecundaria(this@AsistenciaJefaActivity, totalSecundaria)
         }
         actualizarDatosAsistencia()
 
-        val detalleEfectivo = detallePorGrado ?: AsistenciaManager
+        // Para el backend, enviar el consolidado del día (Mañana + Tarde) para que ninguna jornada sobrescriba a la otra
+        val detalleCombinado = AsistenciaManager
             .obtenerDetalleGradosFecha(this@AsistenciaJefaActivity, fechaHoy)
             .mapValues { it.value.toIntOrNull() ?: 0 }
+        val detalleEfectivo = if (detalleCombinado.values.any { it > 0 } || detallePorGrado == null) {
+            detalleCombinado
+        } else {
+            detallePorGrado
+        }
 
         lifecycleScope.launch {
+            val animModalJob = btnGuardarModal?.let {
+                com.example.movilmanupuladora.utils.ButtonLoadingHelper.iniciarAnimacionPuntos(
+                    this, it, "Guardando..."
+                )
+            }
+            val animBtnJob = com.example.movilmanupuladora.utils.ButtonLoadingHelper.iniciarAnimacionPuntos(
+                this, binding.btnRegistrarAsistencia, "Guardando asistencia..."
+            )
             var errorServidor: String? = null
             try {
                 // 2. Sincronizar en la nube en Turnos solo cuando es el día de hoy
@@ -653,19 +637,32 @@ class AsistenciaJefaActivity : AppCompatActivity() {
                 val tieneDesglosePorGrado = detalleEfectivo.values.any { it > 0 } || idAsistenciaPorGradoId.isNotEmpty()
 
                 if (tieneDesglosePorGrado) {
-                    val todasClaves = CLAVES_PRIMARIA + CLAVES_SECUNDARIA
-                    for (clave in todasClaves) {
-                        val idGrado = mapaGradoKeyAId[clave] ?: continue
+                    val pendientes = (CLAVES_PRIMARIA + CLAVES_SECUNDARIA).mapNotNull { clave ->
+                        val idGrado = mapaGradoKeyAId[clave] ?: return@mapNotNull null
                         val cant = detalleEfectivo[clave] ?: 0
                         val idExist = idAsistenciaPorGradoId[idGrado]
-                        if (cant > 0 || idExist != null) {
-                            val resG = asistenciaRepository.guardarAsistenciaLimpia(
-                                idExistente = idExist,
-                                idGrado = idGrado,
-                                fecha = fechaHoy,
-                                ninosPresentes = cant,
-                                idUsuario = userId
-                            )
+                        if (cant > 0 || idExist != null) Triple(clave, idGrado, cant to idExist) else null
+                    }
+
+                    // Ejecutar en lotes paralelos de 6 (máximo 2 rondas para los 12 grados)
+                    for (lote in pendientes.chunked(6)) {
+                        val resultados = coroutineScope {
+                            lote.map { (clave, idGrado, datos) ->
+                                val (cant, idExist) = datos
+                                async {
+                                    val resG = asistenciaRepository.guardarAsistenciaLimpia(
+                                        idExistente = idExist,
+                                        idGrado = idGrado,
+                                        fecha = fechaHoy,
+                                        ninosPresentes = cant,
+                                        idUsuario = userId
+                                    )
+                                    Triple(clave, idGrado, resG)
+                                }
+                            }.awaitAll()
+                        }
+
+                        for ((clave, idGrado, resG) in resultados) {
                             if (resG.isSuccessful && resG.body() != null) {
                                 resG.body()!!.obtenerIdReal()?.let { idAsistenciaPorGradoId[idGrado] = it }
                             } else if (!resG.isSuccessful) {
@@ -679,13 +676,27 @@ class AsistenciaJefaActivity : AppCompatActivity() {
                     val idP = if (jornadaActual == "MANANA") idAsistenciaPrimariaManana else idAsistenciaPrimariaTarde
                     val idS = if (jornadaActual == "MANANA") idAsistenciaSecundariaManana else idAsistenciaSecundariaTarde
 
-                    val resP = asistenciaRepository.guardarAsistenciaLimpia(
-                        idExistente = idP,
-                        idGrado = idGradoPrimaria,
-                        fecha = fechaHoy,
-                        ninosPresentes = totalPrimaria,
-                        idUsuario = userId
-                    )
+                    val (resP, resS) = coroutineScope {
+                        val deferredP = async {
+                            asistenciaRepository.guardarAsistenciaLimpia(
+                                idExistente = idP,
+                                idGrado = idGradoPrimaria,
+                                fecha = fechaHoy,
+                                ninosPresentes = primariaManana + primariaTarde,
+                                idUsuario = userId
+                            )
+                        }
+                        val deferredS = async {
+                            asistenciaRepository.guardarAsistenciaLimpia(
+                                idExistente = idS,
+                                idGrado = idGradoSecundaria,
+                                fecha = fechaHoy,
+                                ninosPresentes = secundariaManana + secundariaTarde,
+                                idUsuario = userId
+                            )
+                        }
+                        deferredP.await() to deferredS.await()
+                    }
                     if (resP.isSuccessful && resP.body() != null) {
                         val nuevoId = resP.body()!!.obtenerIdReal()
                         if (jornadaActual == "MANANA") idAsistenciaPrimariaManana = nuevoId
@@ -696,13 +707,6 @@ class AsistenciaJefaActivity : AppCompatActivity() {
                         android.util.Log.e("AsistenciaJefa", "Error Primaria: $errorServidor")
                     }
 
-                    val resS = asistenciaRepository.guardarAsistenciaLimpia(
-                        idExistente = idS,
-                        idGrado = idGradoSecundaria,
-                        fecha = fechaHoy,
-                        ninosPresentes = totalSecundaria,
-                        idUsuario = userId
-                    )
                     if (resS.isSuccessful && resS.body() != null) {
                         val nuevoId = resS.body()!!.obtenerIdReal()
                         if (jornadaActual == "MANANA") idAsistenciaSecundariaManana = nuevoId
@@ -714,6 +718,8 @@ class AsistenciaJefaActivity : AppCompatActivity() {
                     }
                 }
 
+                animModalJob?.cancel()
+                animBtnJob.cancel()
                 dialog?.dismiss()
                 binding.btnRegistrarAsistencia.isEnabled = true
                 binding.btnRegistrarAsistencia.text = "Guardar asistencia"
@@ -733,6 +739,8 @@ class AsistenciaJefaActivity : AppCompatActivity() {
                 }
 
             } catch (e: Exception) {
+                animModalJob?.cancel()
+                animBtnJob.cancel()
                 android.util.Log.e("AsistenciaJefa", "Excepción guardando asistencia: ${e.message}")
                 dialog?.dismiss()
                 binding.btnRegistrarAsistencia.isEnabled = true

@@ -391,6 +391,9 @@ class SugerenciaIaActivity : AppCompatActivity() {
         binding.btnConfirmarDescuento.text = "Descontando de bodega..."
 
         lifecycleScope.launch {
+            val animJob = com.example.movilmanupuladora.utils.ButtonLoadingHelper.iniciarAnimacionPuntos(
+                this, binding.btnConfirmarDescuento, "Descontando de bodega..."
+            )
             try {
                 val req = DescontarInventarioRequest(
                     idSede = idSedeUsuario,
@@ -402,6 +405,7 @@ class SugerenciaIaActivity : AppCompatActivity() {
 
                 val res = RetrofitClient.apiService.descontarInventario(req)
 
+                animJob.cancel()
                 binding.btnConfirmarDescuento.isEnabled = true
                 binding.btnConfirmarDescuento.text = "✓ Confirmar Menú y Descontar de Bodega"
 
@@ -427,6 +431,7 @@ class SugerenciaIaActivity : AppCompatActivity() {
                     ).show()
                 }
             } catch (e: Exception) {
+                animJob.cancel()
                 binding.btnConfirmarDescuento.isEnabled = true
                 binding.btnConfirmarDescuento.text = "✓ Confirmar Menú y Descontar de Bodega"
                 Toast.makeText(
