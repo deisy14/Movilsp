@@ -325,4 +325,20 @@ interface ApiService {
 
     @DELETE("reconocimiento-facial/eliminar/")
     suspend fun eliminarBiometriaFacial(): Response<JsonObject>
+
+    // =========================================================
+    // CÁLCULO DE INGREDIENTES Y CIERRE DE PLATO COMPLETO
+    // =========================================================
+    @GET("preparacion-asignada/calcular-ingredientes/")
+    suspend fun calcularIngredientesPlato(
+        @retrofit2.http.Query("id_plato") idPlato: Int,
+        @retrofit2.http.Query("id_sede") idSede: Int? = null,
+        @retrofit2.http.Query("fecha") fecha: String? = null,
+        @retrofit2.http.Query("componente") componente: String? = null
+    ): Response<com.example.movilmanupuladora.data.model.CalcularIngredientesResponse>
+
+    @POST("preparacion-asignada/finalizar-plato/")
+    suspend fun finalizarPlatoCompleto(
+        @Body request: com.example.movilmanupuladora.data.model.FinalizarPlatoRequest
+    ): Response<JsonObject>
 }

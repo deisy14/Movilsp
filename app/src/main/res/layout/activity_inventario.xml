@@ -184,7 +184,7 @@
                             </LinearLayout>
                         </com.google.android.material.card.MaterialCardView>
 
-                        <!-- DISPONIBLES (RESALTADO AMARILLO #F5B81F) -->
+                        <!-- DISPONIBLES (RESALTADO AMARILLO #FEF3C7) -->
                         <com.google.android.material.card.MaterialCardView
                             android:id="@+id/cardDisponiblesInventario"
                             android:layout_width="0dp"
@@ -194,7 +194,7 @@
                             android:clickable="true"
                             android:focusable="true"
                             android:foreground="?attr/selectableItemBackground"
-                            app:cardBackgroundColor="#F5B81F"
+                            app:cardBackgroundColor="#FEF3C7"
                             app:cardCornerRadius="12dp"
                             app:cardElevation="0dp"
                             app:strokeWidth="0dp">
@@ -308,148 +308,24 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 3 TARJETAS DE CATEGORÍAS (OCULTAS) -->
-            <LinearLayout
+            <!-- CATEGORÍAS DE INVENTARIO EN AMARILLITO -->
+            <HorizontalScrollView
+                android:id="@+id/scrollCategoriasInventario"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
-                android:orientation="horizontal"
-                android:visibility="gone"
-                android:weightSum="3">
+                android:clipToPadding="false"
+                android:overScrollMode="never"
+                android:scrollbars="none">
 
-                <!-- TARJETA 1: GRANOS -->
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/btnCategoriaGranosCard"
-                    android:layout_width="0dp"
+                <LinearLayout
+                    android:id="@+id/contenedorCategoriasAmarillas"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="4dp"
-                    android:layout_weight="1"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:foreground="?attr/selectableItemBackground"
-                    app:cardBackgroundColor="#FFFFFF"
-                    app:cardCornerRadius="14dp"
-                    app:cardElevation="1dp"
-                    app:strokeColor="#CBD5E1"
-                    app:strokeWidth="1dp">
+                    android:orientation="horizontal"
+                    android:paddingVertical="2dp" />
 
-                    <LinearLayout
-                        android:id="@+id/btnCategoriaGranos"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="12dp">
-
-                        <TextView
-                            android:id="@+id/tvConteoGranos"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="4"
-                            android:textColor="#1E293B"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="Granos"
-                            android:textColor="#1E293B"
-                            android:textSize="12sp"
-                            android:textStyle="bold" />
-
-                    </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
-
-                <!-- TARJETA 2: LÁCTEOS -->
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/btnCategoriaLacteosCard"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginHorizontal="2dp"
-                    android:layout_weight="1"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:foreground="?attr/selectableItemBackground"
-                    app:cardBackgroundColor="#FFFFFF"
-                    app:cardCornerRadius="14dp"
-                    app:cardElevation="1dp"
-                    app:strokeColor="#CBD5E1"
-                    app:strokeWidth="1dp">
-
-                    <LinearLayout
-                        android:id="@+id/btnCategoriaLacteos"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="12dp">
-
-                        <TextView
-                            android:id="@+id/tvConteoLacteos"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="2"
-                            android:textColor="#1E293B"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="Lácteos"
-                            android:textColor="#1E293B"
-                            android:textSize="12sp"
-                            android:textStyle="bold" />
-
-                    </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
-
-                <!-- TARJETA 3: VERDURAS -->
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/btnCategoriaVerdurasCard"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:layout_weight="1"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:foreground="?attr/selectableItemBackground"
-                    app:cardBackgroundColor="#FFFFFF"
-                    app:cardCornerRadius="14dp"
-                    app:cardElevation="1dp"
-                    app:strokeColor="#CBD5E1"
-                    app:strokeWidth="1dp">
-
-                    <LinearLayout
-                        android:id="@+id/btnCategoriaVerduras"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="12dp">
-
-                        <TextView
-                            android:id="@+id/tvConteoVerduras"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="1"
-                            android:textColor="#1E293B"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="Verduras"
-                            android:textColor="#1E293B"
-                            android:textSize="12sp"
-                            android:textStyle="bold" />
-
-                    </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
-
-            </LinearLayout>
+            </HorizontalScrollView>
 
             <!-- ENCABEZADO DE PRODUCTOS DEL ADMIN (BANNER VERDE #2B5424) -->
             <com.google.android.material.card.MaterialCardView
@@ -492,12 +368,39 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <!-- ANIMACIÓN DE PAILA MIENTRAS CARGA INVENTARIO -->
+            <LinearLayout
+                android:id="@+id/layoutCargandoInventario"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingVertical="16dp"
+                android:visibility="visible">
+
+                <com.example.movilmanupuladora.ui.manipuladora.PailaSazonandoView
+                    android:layout_width="116dp"
+                    android:layout_height="104dp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Cargando inventario..."
+                    android:textColor="#2B5424"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold" />
+
+            </LinearLayout>
+
             <!-- LISTA DE PRODUCTOS DEL ADMIN -->
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvProductosAdmin"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:nestedScrollingEnabled="false"
+                android:visibility="gone"
                 tools:itemCount="4"
                 tools:listitem="@layout/item_producto_admin" />
 

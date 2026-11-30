@@ -258,27 +258,11 @@ object NavigationHelper {
         if (lifecycleScope != null) {
             lifecycleScope.launch {
                 try {
-                    val response = com.example.movilmanupuladora.data.api.RetrofitClient.apiService.obtenerNotificacionesRaw()
-                    val bodyEl = response.body()
-                    val listaNotifs: List<com.example.movilmanupuladora.data.model.Notificacion> =
-                        if (response.isSuccessful && bodyEl != null) {
-                            val arr = when {
-                                bodyEl.isJsonArray -> bodyEl.asJsonArray
-                                bodyEl.isJsonObject && bodyEl.asJsonObject.has("results") -> bodyEl.asJsonObject.getAsJsonArray("results")
-                                bodyEl.isJsonObject && bodyEl.asJsonObject.has("data") -> bodyEl.asJsonObject.getAsJsonArray("data")
-                                else -> null
-                            }
-                            val type = object : com.google.gson.reflect.TypeToken<List<com.example.movilmanupuladora.data.model.Notificacion>>() {}.type
-                            if (arr != null) com.google.gson.Gson().fromJson(arr, type) ?: emptyList() else emptyList()
-                        } else emptyList()
-
-                    if (listaNotifs.isNotEmpty()) {
-                        val noLeidas = listaNotifs.count { it.leido == false }
-                        badge?.visibility = if (noLeidas > 0) View.VISIBLE else View.GONE
-                        badge?.text = if (noLeidas > 99) "99+" else noLeidas.toString()
-                    } else {
-                        badge?.visibility = View.GONE
-                    }
+                    val notifs = com.example.movilmanupuladora.ui.manipuladora.NotificacionesManipuladoraManager
+                        .obtenerNotificacionesUnificadas(activity)
+                    val noLeidas = notifs.count { !it.leida }
+                    badge?.visibility = if (noLeidas > 0) View.VISIBLE else View.GONE
+                    badge?.text = if (noLeidas > 99) "99+" else noLeidas.toString()
                 } catch (_: Exception) {
                     badge?.visibility = View.GONE
                 }

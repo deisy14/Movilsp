@@ -16,10 +16,24 @@ import com.example.movilmanupuladora.R
 import com.example.movilmanupuladora.data.api.RetrofitClient
 import com.example.movilmanupuladora.data.model.Ingrediente
 import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.RequestBody.Companion.toRequestBody
 
 class IngredientesActivity : AppCompatActivity() {
 
-    private var listaIngredientesGlobal = listOf<Ingrediente>()
+    private data class IngredienteUiItem(
+        val idIngrediente: Int,
+        val nombre: String,
+        val cantidadTexto: String,
+        val imagenUrl: String? = null,
+        val grupoSustitucion: String? = null
+    )
+
+    private var listaIngredientesGlobal = listOf<IngredienteUiItem>()
+    private var catalogoIngredientesBackend = listOf<Ingrediente>()
+    private var idPlatoActual: Int = -1
+    private var nombrePlatoActual: String = "Menú por asignar"
+    private var componenteActual: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,11 +58,14 @@ class IngredientesActivity : AppCompatActivity() {
 
         // Mostrar nombre del plato y componente si viene del intent o sesión
         val sessionMgr = com.example.movilmanupuladora.utils.SessionManager(this)
-        val nombrePlato = intent.getStringExtra("nombre_plato")?.takeIf { it.isNotBlank() }
+        nombrePlatoActual = intent.getStringExtra("nombre_plato")?.takeIf { it.isNotBlank() }
             ?: sessionMgr.getPlatoJefa(this).takeIf { it.isNotBlank() }
             ?: "Menú por asignar"
-        val componenteSeleccionado = intent.getStringExtra("componente_seleccionado")?.takeIf { it.isNotBlank() }
+        val nombrePlato = nombrePlatoActual
+        idPlatoActual = intent.getIntExtra("id_plato", sessionMgr.getPlatoJefaId(this))
+        componenteActual = intent.getStringExtra("componente_seleccionado")?.takeIf { it.isNotBlank() }
             ?: sessionMgr.getComponenteAsignado(this)
+        val componenteSeleccionado = componenteActual
 
         val prim = com.example.movilmanupuladora.ui.manipuladora_Jefe.AsistenciaManager.obtenerPrimaria(this)
         val sec = com.example.movilmanupuladora.ui.manipuladora_Jefe.AsistenciaManager.obtenerSecundaria(this)
@@ -105,74 +122,101 @@ class IngredientesActivity : AppCompatActivity() {
     }
 
     private fun cargarIngredientes() {
+        val layoutCargando = findViewById<View>(R.id.layoutCargandoIngredientes)
+        val layoutContenido = findViewById<View>(R.id.layoutContenidoIngredientes)
+        layoutCargando?.visibility = View.VISIBLE
+        layoutContenido?.visibility = View.GONE
+
         lifecycleScope.launch {
             try {
+                val sessionMgr = com.example.movilmanupuladora.utils.SessionManager(this@IngredientesActivity)
                 com.example.movilmanupuladora.utils.SessionManager.getToken(this@IngredientesActivity)
-                val response = RetrofitClient.apiService.obtenerIngredientes()
 
-                if (response.isSuccessful && !response.body().isNullOrEmpty()) {
-                    val listaBackend = response.body()!!
-                    listaIngredientesGlobal = listaBackend
-                    configurarFiltrosChips()
-                    mostrarIngredientes(listaBackend)
+                if (idPlatoActual <= 0 && nombrePlatoActual.isNotBlank()) {
+                    val resPlatos = runCatching { RetrofitClient.apiService.obtenerPlatos() }.getOrNull()
+                    if (resPlatos != null && resPlatos.isSuccessful && !resPlatos.body().isNullOrEmpty()) {
+                        val buscado = com.example.movilmanupuladora.utils.SessionManager
+                            .limpiarPrefijoMenu(nombrePlatoActual).lowercase().trim()
+                        idPlatoActual = resPlatos.body()!!.firstOrNull { p ->
+                            val pn = com.example.movilmanupuladora.utils.SessionManager
+                                .limpiarPrefijoMenu(p.nombrePlato ?: "").lowercase().trim()
+                            pn == buscado || (pn.length > 4 && (pn.contains(buscado) || buscado.contains(pn)))
+                        }?.idPlato ?: -1
+                    }
+                }
+
+                val idSede = com.example.movilmanupuladora.utils.SedeContratoManager.resolverIdSedeEfectivo(sessionMgr)
+                    .takeIf { it > 0 }
+                val fechaHoy = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+                    .format(java.util.Date())
+
+                val allIngRes = runCatching { RetrofitClient.apiService.obtenerIngredientes() }.getOrNull()
+                catalogoIngredientesBackend = allIngRes?.body().orEmpty()
+                val imgsPorId = catalogoIngredientesBackend
+                    .associate { it.obtenerIdReal() to it.imagenIngrediente?.takeIf { u -> u.isNotBlank() } }
+
+                if (idPlatoActual > 0) {
+                    val calcRes = runCatching {
+                        RetrofitClient.apiService.calcularIngredientesPlato(
+                            idPlato = idPlatoActual,
+                            idSede = idSede,
+                            fecha = fechaHoy,
+                            componente = componenteActual
+                        )
+                    }.getOrNull()
+
+                    val body = calcRes?.body()
+                    if (calcRes != null && calcRes.isSuccessful && body != null && body.ingredientes.isNotEmpty()) {
+                        if (body.totalNinos > 0) {
+                            findViewById<TextView>(R.id.tvRacionesIngredientes)?.text = "${body.totalNinos} raciones"
+                        }
+                        listaIngredientesGlobal = body.ingredientes.map { item ->
+                            val cant = item.cantidadDescontar?.takeIf { it.isNotBlank() && it != "0.00" }
+                            val unidad = item.unidadInventario?.trim().orEmpty()
+                            val textoCant = when {
+                                cant != null && unidad.isNotBlank() -> "$cant $unidad"
+                                cant != null -> cant
+                                else -> "Según receta"
+                            }
+                            IngredienteUiItem(
+                                idIngrediente = item.idIngrediente,
+                                nombre = item.nombreIngrediente.ifBlank { "Ingrediente" },
+                                cantidadTexto = textoCant,
+                                imagenUrl = item.imagenIngrediente?.takeIf { it.isNotBlank() }
+                                    ?: imgsPorId[item.idIngrediente],
+                                grupoSustitucion = item.grupoSustitucion?.takeIf { it.isNotBlank() }
+                            )
+                        }
+                        mostrarIngredientes(listaIngredientesGlobal)
+                        return@launch
+                    }
+                }
+
+                if (allIngRes != null && allIngRes.isSuccessful && !allIngRes.body().isNullOrEmpty()) {
+                    listaIngredientesGlobal = allIngRes.body()!!.map { ing ->
+                        IngredienteUiItem(
+                            idIngrediente = ing.obtenerIdReal(),
+                            nombre = ing.obtenerNombreReal().ifBlank { "Ingrediente" },
+                            cantidadTexto = "Según gramaje",
+                            imagenUrl = ing.imagenIngrediente?.takeIf { it.isNotBlank() }
+                        )
+                    }
+                    mostrarIngredientes(listaIngredientesGlobal)
                 } else {
                     listaIngredientesGlobal = emptyList()
-                    configurarFiltrosChips()
                     mostrarIngredientes(emptyList())
                 }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 listaIngredientesGlobal = emptyList()
-                configurarFiltrosChips()
                 mostrarIngredientes(emptyList())
+            } finally {
+                layoutCargando?.visibility = View.GONE
+                layoutContenido?.visibility = View.VISIBLE
             }
         }
     }
 
-    private fun configurarFiltrosChips() {
-        val chipTodos = findViewById<TextView>(R.id.chipTodos)
-        val chipBasePlato = findViewById<TextView>(R.id.chipBasePlato)
-        val chipSazon = findViewById<TextView>(R.id.chipSazon)
-
-        fun actualizarEstilos(seleccionado: TextView) {
-            val chips = listOf(chipTodos, chipBasePlato, chipSazon)
-            for (c in chips) {
-                if (c == seleccionado) {
-                    c?.setBackgroundResource(R.drawable.bg_pill_green)
-                    c?.setTextColor(android.graphics.Color.WHITE)
-                } else {
-                    c?.setBackgroundResource(R.drawable.bg_tag_plato)
-                    c?.setTextColor(android.graphics.Color.parseColor("#64748B"))
-                }
-            }
-        }
-
-        chipTodos?.setOnClickListener {
-            actualizarEstilos(chipTodos)
-            mostrarIngredientes(listaIngredientesGlobal)
-        }
-
-        chipBasePlato?.setOnClickListener {
-            actualizarEstilos(chipBasePlato)
-            val filtrados = listaIngredientesGlobal.filter { ing ->
-                val n = (ing.nombreIngrediente ?: "").lowercase()
-                !n.contains("sal") && !n.contains("orégano") && !n.contains("oregano") && !n.contains("ajo") &&
-                !n.contains("comino") && !n.contains("color") && !n.contains("triguisar") && !n.contains("pimienta") && !n.contains("aceite")
-            }
-            mostrarIngredientes(filtrados)
-        }
-
-        chipSazon?.setOnClickListener {
-            actualizarEstilos(chipSazon)
-            val filtrados = listaIngredientesGlobal.filter { ing ->
-                val n = (ing.nombreIngrediente ?: "").lowercase()
-                n.contains("sal") || n.contains("orégano") || n.contains("oregano") || n.contains("ajo") ||
-                n.contains("comino") || n.contains("color") || n.contains("triguisar") || n.contains("pimienta") || n.contains("aceite")
-            }
-            mostrarIngredientes(filtrados)
-        }
-    }
-
-    private fun mostrarIngredientes(ingredientes: List<Ingrediente>) {
+    private fun mostrarIngredientes(ingredientes: List<IngredienteUiItem>) {
         val contenedor = findViewById<LinearLayout>(R.id.contenedorIngredientes) ?: return
         contenedor.removeAllViews()
 
@@ -188,49 +232,48 @@ class IngredientesActivity : AppCompatActivity() {
         }
 
         val density = resources.displayMetrics.density
-        val prefs = getSharedPreferences("ingredientes_checklist_prefs", MODE_PRIVATE)
-        val filas = ingredientes.chunked(3)
+        val subsPrefs = getSharedPreferences("SUSTITUCIONES_PLATO", MODE_PRIVATE)
+        val fechaHoy = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
+        val filas = ingredientes.chunked(4)
 
         for (fila in filas) {
             val rowLayout = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                weightSum = 3f
+                weightSum = 4f
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).also { it.bottomMargin = (12 * density).toInt() }
+                ).also { it.bottomMargin = (10 * density).toInt() }
             }
 
-            for (i in 0 until 3) {
+            for (i in 0 until 4) {
                 val ing = fila.getOrNull(i)
                 if (ing == null) {
                     val spacer = View(this).apply {
                         layoutParams = LinearLayout.LayoutParams(0, 1, 1f).also {
-                            if (i < 2) it.marginEnd = (8 * density).toInt()
+                            if (i < 3) it.marginEnd = (6 * density).toInt()
                         }
                     }
                     rowLayout.addView(spacer)
                     continue
                 }
 
-                val nombreIng = ing.nombreIngrediente?.trim()?.ifBlank { "Ingrediente" } ?: "Ingrediente"
-                val keyCheck = "chk_${nombreIng.lowercase().replace(" ", "_")}"
-                var marcado = prefs.getBoolean(keyCheck, false)
+                val nombreIng = ing.nombre.trim().ifBlank { "Ingrediente" }
 
                 val colCard = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = android.view.Gravity.CENTER_HORIZONTAL
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also {
-                        if (i < 2) it.marginEnd = (8 * density).toInt()
+                        if (i < 3) it.marginEnd = (6 * density).toInt()
                     }
                 }
 
                 val squareCard = com.google.android.material.card.MaterialCardView(this).apply {
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
-                        (96 * density).toInt()
+                        (70 * density).toInt()
                     )
-                    radius = 16 * density
+                    radius = 14 * density
                     cardElevation = 1 * density
                     strokeWidth = (1.5f * density).toInt()
                     isClickable = true
@@ -244,9 +287,20 @@ class IngredientesActivity : AppCompatActivity() {
                     )
                 }
 
+                val subsPrefs = getSharedPreferences("SUSTITUCIONES_PLATO", MODE_PRIVATE)
+                val fechaHoy = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
+                val keyReemplazo = "reemp_${fechaHoy}_${idPlatoActual}_${ing.idIngrediente}"
+                val idReemplazo = subsPrefs.getInt(keyReemplazo, -1)
+                val ingReemplazo = if (idReemplazo > 0) {
+                    catalogoIngredientesBackend.firstOrNull { it.obtenerIdReal() == idReemplazo }
+                } else null
+
+                val nombreMostrado = ingReemplazo?.obtenerNombreReal()?.takeIf { it.isNotBlank() } ?: nombreIng
+                val imagenMostrada = ingReemplazo?.imagenIngrediente?.takeIf { it.isNotBlank() } ?: ing.imagenUrl
+
                 val tvEmoji = TextView(this).apply {
-                    text = obtenerIconoIngrediente(nombreIng)
-                    textSize = 32f
+                    text = obtenerIconoIngrediente(nombreMostrado)
+                    textSize = 28f
                     gravity = android.view.Gravity.CENTER
                     layoutParams = android.widget.FrameLayout.LayoutParams(
                         android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
@@ -254,35 +308,28 @@ class IngredientesActivity : AppCompatActivity() {
                     )
                 }
 
-                val badgeCheck = TextView(this).apply {
-                    text = "✓"
-                    textSize = 11f
-                    gravity = android.view.Gravity.CENTER
-                    setTypeface(typeface, android.graphics.Typeface.BOLD)
-                    val size = (22 * density).toInt()
-                    layoutParams = android.widget.FrameLayout.LayoutParams(size, size).apply {
-                        gravity = android.view.Gravity.TOP or android.view.Gravity.START
-                        topMargin = (7 * density).toInt()
-                        marginStart = (7 * density).toInt()
+                if (!imagenMostrada.isNullOrBlank()) {
+                    val imgView = android.widget.ImageView(this).apply {
+                        scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                        layoutParams = android.widget.FrameLayout.LayoutParams(
+                            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                            android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+                        )
                     }
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        shape = android.graphics.drawable.GradientDrawable.OVAL
-                    }
-                }
-
-                val cantidadDefault = when {
-                    nombreIng.contains("huevo", true) -> "9.7 kg"
-                    nombreIng.contains("arroz", true) -> "8.4 kg"
-                    nombreIng.contains("tomate", true) -> "3.6 kg"
-                    nombreIng.contains("cebolla", true) -> "1.8 kg"
-                    nombreIng.contains("leche", true) -> "31.0 L"
-                    else -> "2.5 kg"
+                    com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(
+                        imgView,
+                        imagenMostrada,
+                        R.drawable.plato1
+                    )
+                    boxContent.addView(imgView)
+                } else {
+                    boxContent.addView(tvEmoji)
                 }
 
                 val tvNombre = TextView(this).apply {
-                    text = nombreIng
+                    text = nombreMostrado
                     setTextColor(android.graphics.Color.parseColor("#1E293B"))
-                    textSize = 12f
+                    textSize = 11.5f
                     maxLines = 2
                     ellipsize = android.text.TextUtils.TruncateAt.END
                     gravity = android.view.Gravity.CENTER
@@ -291,38 +338,28 @@ class IngredientesActivity : AppCompatActivity() {
                 }
 
                 val tvCant = TextView(this).apply {
-                    text = cantidadDefault
-                    setTextColor(android.graphics.Color.parseColor("#2B5424"))
-                    textSize = 10.5f
+                    text = if (ingReemplazo != null) "Reemplazo · ${ing.cantidadTexto}" else ing.cantidadTexto
+                    setTextColor(
+                        android.graphics.Color.parseColor(
+                            if (ingReemplazo != null) "#D97706" else "#2B5424"
+                        )
+                    )
+                    textSize = 10f
                     gravity = android.view.Gravity.CENTER
                     setTypeface(typeface, android.graphics.Typeface.BOLD)
                 }
 
-                fun aplicarEstadoVisual() {
-                    val bgOval = badgeCheck.background as android.graphics.drawable.GradientDrawable
-                    if (marcado) {
-                        squareCard.setCardBackgroundColor(android.graphics.Color.parseColor("#E6EDE2"))
-                        squareCard.strokeColor = android.graphics.Color.parseColor("#2B5424")
-                        bgOval.setColor(android.graphics.Color.parseColor("#2B5424"))
-                        badgeCheck.setTextColor(android.graphics.Color.WHITE)
-                    } else {
-                        squareCard.setCardBackgroundColor(android.graphics.Color.WHITE)
-                        squareCard.strokeColor = android.graphics.Color.parseColor("#E2E8F0")
-                        bgOval.setColor(android.graphics.Color.parseColor("#F1F5F9"))
-                        badgeCheck.setTextColor(android.graphics.Color.parseColor("#94A3B8"))
-                    }
-                }
-
-                aplicarEstadoVisual()
+                squareCard.setCardBackgroundColor(
+                    android.graphics.Color.parseColor(if (ingReemplazo != null) "#FEF7E0" else "#FFFFFF")
+                )
+                squareCard.strokeColor = android.graphics.Color.parseColor(
+                    if (ingReemplazo != null) "#FEF3C7" else "#E2E8F0"
+                )
 
                 squareCard.setOnClickListener {
-                    marcado = !marcado
-                    prefs.edit().putBoolean(keyCheck, marcado).apply()
-                    aplicarEstadoVisual()
+                    mostrarDialogoReemplazarIngrediente(ing, nombreMostrado, ingredientes)
                 }
 
-                boxContent.addView(tvEmoji)
-                boxContent.addView(badgeCheck)
                 squareCard.addView(boxContent)
                 colCard.addView(squareCard)
                 colCard.addView(tvNombre)
@@ -330,6 +367,160 @@ class IngredientesActivity : AppCompatActivity() {
                 rowLayout.addView(colCard)
             }
             contenedor.addView(rowLayout)
+        }
+    }
+
+    private fun mostrarDialogoReemplazarIngrediente(
+        ing: IngredienteUiItem,
+        nombreActual: String,
+        listaActual: List<IngredienteUiItem>
+    ) {
+        val opciones = catalogoIngredientesBackend.filter {
+            it.obtenerIdReal() > 0 && it.obtenerIdReal() != ing.idIngrediente && it.obtenerNombreReal().isNotBlank()
+        }
+        if (opciones.isEmpty()) {
+            Toast.makeText(this, "No hay otros ingredientes disponibles para reemplazar.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val density = resources.displayMetrics.density
+        val subsPrefs = getSharedPreferences("SUSTITUCIONES_PLATO", MODE_PRIVATE)
+        val fechaHoy = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
+        val keyReemplazo = "reemp_${fechaHoy}_${idPlatoActual}_${ing.idIngrediente}"
+
+        val card = com.google.android.material.card.MaterialCardView(this).apply {
+            radius = 22 * density
+            cardElevation = 6 * density
+            setCardBackgroundColor(android.graphics.Color.WHITE)
+            strokeColor = android.graphics.Color.parseColor("#FEF3C7")
+            strokeWidth = (1.5f * density).toInt()
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((20 * density).toInt(), (18 * density).toInt(), (20 * density).toInt(), (18 * density).toInt())
+        }
+        val tvSub = TextView(this).apply {
+            text = "REEMPLAZAR INGREDIENTE"
+            setTextColor(android.graphics.Color.parseColor("#D97706"))
+            textSize = 11f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val tvTit = TextView(this).apply {
+            text = "Sustituir $nombreActual"
+            setTextColor(android.graphics.Color.parseColor("#1B3317"))
+            textSize = 17f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, (4 * density).toInt(), 0, (10 * density).toInt())
+        }
+        root.addView(tvSub)
+        root.addView(tvTit)
+
+        val scroll = android.widget.ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (260 * density).toInt()
+            )
+        }
+        val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setView(card)
+            .create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        for (opt in opciones) {
+            val optCard = com.google.android.material.card.MaterialCardView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).also { it.bottomMargin = (6 * density).toInt() }
+                radius = 12 * density
+                cardElevation = 0f
+                setCardBackgroundColor(android.graphics.Color.parseColor("#F8FAFC"))
+                strokeColor = android.graphics.Color.parseColor("#E2E8F0")
+                strokeWidth = (1 * density).toInt()
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    subsPrefs.edit().putInt(keyReemplazo, opt.obtenerIdReal()).apply()
+                    ing.grupoSustitucion?.let { grupo ->
+                        subsPrefs.edit().putInt("sub_${fechaHoy}_${idPlatoActual}_$grupo", opt.obtenerIdReal()).apply()
+                    }
+                    notificarJefaCambioIngrediente(nombreActual, opt.obtenerNombreReal())
+                    dialog.dismiss()
+                    Toast.makeText(this@IngredientesActivity, "Reemplazado por ${opt.obtenerNombreReal()}", Toast.LENGTH_SHORT).show()
+                    mostrarIngredientes(listaActual)
+                }
+            }
+            val tvOpt = TextView(this).apply {
+                text = opt.obtenerNombreReal()
+                setTextColor(android.graphics.Color.parseColor("#1E293B"))
+                textSize = 13.5f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
+            }
+            optCard.addView(tvOpt)
+            listCol.addView(optCard)
+        }
+        scroll.addView(listCol)
+        root.addView(scroll)
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).also { it.topMargin = (12 * density).toInt() }
+        }
+        val btnOriginal = com.google.android.material.button.MaterialButton(
+            this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(0, (42 * density).toInt(), 1f).also {
+                it.marginEnd = (6 * density).toInt()
+            }
+            text = "Original"
+            isAllCaps = false
+            textSize = 12.5f
+            setTextColor(android.graphics.Color.parseColor("#2B5424"))
+            strokeColor = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#2B5424"))
+            cornerRadius = (12 * density).toInt()
+            setOnClickListener {
+                subsPrefs.edit().remove(keyReemplazo).apply()
+                dialog.dismiss()
+                mostrarIngredientes(listaActual)
+            }
+        }
+        val btnCancelar = com.google.android.material.button.MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, (42 * density).toInt(), 1f)
+            text = "Cancelar"
+            isAllCaps = false
+            textSize = 12.5f
+            setTextColor(android.graphics.Color.WHITE)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#FEF3C7"))
+            cornerRadius = (12 * density).toInt()
+            elevation = 0f
+            setOnClickListener { dialog.dismiss() }
+        }
+        btnRow.addView(btnOriginal)
+        btnRow.addView(btnCancelar)
+        root.addView(btnRow)
+        card.addView(root)
+        dialog.show()
+    }
+
+    private fun notificarJefaCambioIngrediente(original: String, reemplazo: String) {
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val session = com.example.movilmanupuladora.utils.SessionManager(this@IngredientesActivity)
+                com.example.movilmanupuladora.utils.SessionManager.getToken(this@IngredientesActivity)
+                val compTxt = componenteActual?.takeIf { it.isNotBlank() } ?: nombrePlatoActual
+                val manipuladora = session.getUserName()?.takeIf { it.isNotBlank() } ?: "Manipuladora"
+                val tituloTxt = "Cambio de ingrediente en $compTxt"
+                val mensajeTxt = "$manipuladora reemplazó $original por $reemplazo en la preparación de $nombrePlatoActual."
+                val mediaType = "text/plain".toMediaTypeOrNull()
+                val tituloPart = tituloTxt.toRequestBody(mediaType)
+                val mensajePart = mensajeTxt.toRequestBody(mediaType)
+                RetrofitClient.apiService.enviarNotificacion(tituloPart, mensajePart, null)
+            }
         }
     }
 

@@ -295,17 +295,10 @@ class MainActivity : AppCompatActivity() {
     private fun actualizarBadgeNotificaciones() {
         lifecycleScope.launch {
             try {
-                val response = RetrofitClient.apiService.obtenerNotificaciones()
-                if (response.isSuccessful && !response.body().isNullOrEmpty()) {
-                    val noLeidas = response.body()!!.count { it.leido == false }
-                    if (noLeidas > 0) {
-                        binding.includeStickyBar.badgeNotificacionesSticky.visibility = View.VISIBLE
-                    } else {
-                        binding.includeStickyBar.badgeNotificacionesSticky.visibility = View.GONE
-                    }
-                } else {
-                    binding.includeStickyBar.badgeNotificacionesSticky.visibility = View.GONE
-                }
+                val notifs = NotificacionesManipuladoraManager.obtenerNotificacionesUnificadas(this@MainActivity)
+                val noLeidas = notifs.count { !it.leida }
+                binding.includeStickyBar.badgeNotificacionesSticky.visibility =
+                    if (noLeidas > 0) View.VISIBLE else View.GONE
             } catch (_: Exception) {
                 binding.includeStickyBar.badgeNotificacionesSticky.visibility = View.GONE
             }
@@ -314,28 +307,65 @@ class MainActivity : AppCompatActivity() {
 
     private fun mostrarPopupNotificaciones() {
         val popupBinding = PopupNotificacionesBinding.inflate(layoutInflater)
-        popupBinding.txtCantidadNotificaciones.text = "0"
+        popupBinding.txtCantidadNotificaciones.text = "..."
         popupBinding.contenedorSinNotificaciones.visibility = View.GONE
         popupBinding.contenedorNotificaciones.visibility = View.VISIBLE
+        popupBinding.contenedorNotificaciones.removeAllViews()
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setView(popupBinding.root)
+            .create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
         lifecycleScope.launch {
             try {
-                val response = RetrofitClient.apiService.obtenerNotificaciones()
-                if (response.isSuccessful && !response.body().isNullOrEmpty()) {
-                    val notifs = response.body()!!
-                    val noLeidas = notifs.count { it.leido == false }
-                    popupBinding.txtCantidadNotificaciones.text = noLeidas.toString()
-                    if (notifs.isEmpty()) {
-                        popupBinding.contenedorNotificaciones.visibility = View.GONE
-                        popupBinding.contenedorSinNotificaciones.visibility = View.VISIBLE
-                    } else {
-                        popupBinding.contenedorNotificaciones.visibility = View.VISIBLE
-                        popupBinding.contenedorSinNotificaciones.visibility = View.GONE
-                    }
-                } else {
-                    popupBinding.txtCantidadNotificaciones.text = "0"
+                val notifs = NotificacionesManipuladoraManager.obtenerNotificacionesUnificadas(this@MainActivity)
+                val noLeidas = notifs.count { !it.leida }
+                popupBinding.txtCantidadNotificaciones.text = noLeidas.toString()
+                popupBinding.contenedorNotificaciones.removeAllViews()
+
+                if (notifs.isEmpty()) {
                     popupBinding.contenedorNotificaciones.visibility = View.GONE
                     popupBinding.contenedorSinNotificaciones.visibility = View.VISIBLE
+                } else {
+                    popupBinding.contenedorNotificaciones.visibility = View.VISIBLE
+                    popupBinding.contenedorSinNotificaciones.visibility = View.GONE
+
+                    val density = resources.displayMetrics.density
+                    for (n in notifs.take(4)) {
+                        val itemBinding = com.example.movilmanupuladora.databinding.ItemNotificacionJefaBinding.inflate(
+                            layoutInflater,
+                            popupBinding.contenedorNotificaciones,
+                            false
+                        )
+                        itemBinding.txtTituloNotif.text = n.titulo
+                        itemBinding.txtMensajeNotif.text = n.mensaje
+                        itemBinding.txtFechaNotif.text = n.fecha
+                        itemBinding.imgFlechaDerecha.visibility = View.GONE
+                        itemBinding.layoutDetallesEntrega.visibility = View.GONE
+                        if (n.leida) {
+                            itemBinding.cardItemNotificacion.setCardBackgroundColor(android.graphics.Color.WHITE)
+                            itemBinding.cardItemNotificacion.strokeColor = android.graphics.Color.parseColor("#E2E8F0")
+                            itemBinding.cardItemNotificacion.strokeWidth = (1 * density).toInt()
+                            itemBinding.viewBarraAcento.setBackgroundColor(android.graphics.Color.parseColor("#94A3B8"))
+                            itemBinding.badgeEstadoNotif.text = "Leída"
+                            itemBinding.badgeEstadoNotif.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#E2E8F0"))
+                            itemBinding.badgeEstadoNotif.setTextColor(android.graphics.Color.parseColor("#475569"))
+                        } else {
+                            itemBinding.cardItemNotificacion.setCardBackgroundColor(android.graphics.Color.parseColor("#F3F6F0"))
+                            itemBinding.cardItemNotificacion.strokeColor = android.graphics.Color.parseColor("#B9CCB2")
+                            itemBinding.cardItemNotificacion.strokeWidth = (1.5f * density).toInt()
+                            itemBinding.viewBarraAcento.setBackgroundColor(android.graphics.Color.parseColor("#2B5424"))
+                            itemBinding.badgeEstadoNotif.text = "Nueva"
+                            itemBinding.badgeEstadoNotif.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#E6EDE2"))
+                            itemBinding.badgeEstadoNotif.setTextColor(android.graphics.Color.parseColor("#2B5424"))
+                        }
+                        itemBinding.root.setOnClickListener {
+                            dialog.dismiss()
+                            startActivity(Intent(this@MainActivity, AvisosActivity::class.java))
+                        }
+                        popupBinding.contenedorNotificaciones.addView(itemBinding.root)
+                    }
                 }
             } catch (_: Exception) {
                 popupBinding.txtCantidadNotificaciones.text = "0"
@@ -344,39 +374,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val dialog = MaterialAlertDialogBuilder(this)
-            .setView(popupBinding.root)
-            .create()
-
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-
-        popupBinding.notificacionPreparacion.setOnClickListener {
-            dialog.dismiss()
-            val intent = Intent(this, PreparacionActivity::class.java).apply {
-                platoActualSeleccionado?.let { plato ->
-                    putExtra("id_plato", plato.idPlato)
-                    putExtra("nombre_plato", plato.nombrePlato)
-                }
-            }
-            startActivity(intent)
-        }
-
-        popupBinding.notificacionInventario.setOnClickListener {
-            dialog.dismiss()
-            val intent = Intent(this, InventarioActivity::class.java)
-            startActivity(intent)
-        }
-
-        popupBinding.notificacionAsistencia.setOnClickListener {
-            dialog.dismiss()
-            val intent = Intent(this, AsignadasActivity::class.java)
-            startActivity(intent)
-        }
-
         popupBinding.btnVerTodasNotificaciones.setOnClickListener {
             dialog.dismiss()
-            val intent = Intent(this, AvisosActivity::class.java)
-            startActivity(intent)
+            startActivity(Intent(this, AvisosActivity::class.java))
         }
 
         dialog.show()
@@ -535,25 +535,29 @@ class MainActivity : AppCompatActivity() {
 
         if (platoActivo.isNullOrBlank()) {
             // Caso 1: La jefa aún no ha seleccionado nada del menú
-            binding.tvComponenteAsignado.text = "La jefa aún no ha seleccionado el menú de hoy"
-            binding.tvPlatoSeleccionado.text = "Servicio: $nombreSeccion · Menú pendiente"
-            binding.tvSubtituloCardAsignadas.text = "Toca para ver el menú del día y asistencia"
+            binding.tvComponenteAsignado.text = "Aún no hay ningún componente asignado"
+            binding.tvPlatoSeleccionado.text = "Aún no hay ningún componente asignado"
+            binding.tvSubtituloCardAsignadas.text = "Aún no hay ningún componente asignado"
         } else if (componenteJefa.isNullOrBlank()) {
             // Caso 2: La jefa ya eligió menú pero no le asignó componente a ella
-            binding.tvComponenteAsignado.text = "Sin componente asignado"
-            binding.tvPlatoSeleccionado.text = "Menú: $platoActivo"
-            binding.tvSubtituloCardAsignadas.text = "Toca para ver detalles y preparación"
+            binding.tvComponenteAsignado.text = platoActivo
+            binding.tvPlatoSeleccionado.text = "Aún no hay ningún componente asignado"
+            binding.tvSubtituloCardAsignadas.text = "Aún no hay ningún componente asignado"
         } else {
             // Caso 3: La jefa eligió menú y le asignó componente
-            binding.tvComponenteAsignado.text = componenteJefa
-            binding.tvPlatoSeleccionado.text = "Menú: $platoActivo"
+            binding.tvComponenteAsignado.text = platoActivo
+            binding.tvPlatoSeleccionado.text = "Tu componente: $componenteJefa"
             binding.tvSubtituloCardAsignadas.text = "Tu tarea: $componenteJefa · $platoActivo"
         }
 
         val miNombre = sessionMgr.getUserName() ?: "Manipuladora"
         val miCorreo = sessionMgr.getUserEmail() ?: ""
-        val comp = componenteJefa ?: "Preparación general"
-        val estadoLocal = com.example.movilmanupuladora.ui.manipuladora_Jefe.PreparacionEstadoManager.obtenerEstado(this, miNombre, comp, miCorreo)
+        val comp = componenteJefa ?: ""
+        val estadoLocal = if (comp.isNotBlank()) {
+            com.example.movilmanupuladora.ui.manipuladora_Jefe.PreparacionEstadoManager.obtenerEstado(this, miNombre, comp, miCorreo)
+        } else {
+            ""
+        }
         val asigSeccion = com.example.movilmanupuladora.utils.PreparacionSyncManager
             .obtenerMisAsignaciones(this)
             .firstOrNull { it.servicio.equals(nombreSeccion, true) && (componenteJefa.isNullOrBlank() || it.componente.equals(componenteJefa, true)) }
@@ -564,11 +568,21 @@ class MainActivity : AppCompatActivity() {
 
         val compVisible = asigSeccion?.componente?.takeIf { it.isNotBlank() }
             ?: componenteJefa?.takeIf { it.isNotBlank() }
-            ?: "Pendiente de asignación"
 
-        if (estaFinalizada) {
-            binding.tvSubtituloBebida.text = "Tu componente asignado: $compVisible"
-            binding.tvSubtituloRacionesCalculadas.text = "Estado: Finalizada ✓"
+        if (compVisible == null) {
+            binding.tvSubtituloBebida.text = "Aún no hay ningún componente asignado"
+            binding.tvSubtituloRacionesCalculadas.text = ""
+            binding.btnVerPreparacion.isEnabled = false
+            binding.btnVerPreparacion.text = "Aún no hay ningún componente asignado"
+            binding.btnVerPreparacion.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFE2E8F0.toInt())
+            binding.btnVerPreparacion.setTextColor(0xFF64748B.toInt())
+            binding.cardPlatoMain.isEnabled = false
+            binding.tvEtapasJornada.text = ""
+        } else if (estaFinalizada) {
+            binding.tvPlatoSeleccionado.text = "Sin componentes pendientes"
+            binding.tvSubtituloCardAsignadas.text = "Ya completaste tu preparación en esta jornada"
+            binding.tvSubtituloBebida.text = "Sin componentes pendientes"
+            binding.tvSubtituloRacionesCalculadas.text = ""
             binding.btnVerPreparacion.isEnabled = false
             binding.btnVerPreparacion.text = "Preparación finalizada ✓"
             binding.btnVerPreparacion.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFE6EDE2.toInt())
@@ -947,7 +961,7 @@ class MainActivity : AppCompatActivity() {
         val fmtIso = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
         val fmtCorto = SimpleDateFormat("dd MMM", Locale.forLanguageTag("es-CO"))
 
-        data class HistItem(val servicio: String, val plato: String, val fechaCorta: String)
+        data class HistItem(val servicio: String, val plato: String, val fechaCorta: String, val fechaIso: String)
         val reales = mutableListOf<HistItem>()
 
         for (diasAtras in 1..7) {
@@ -958,7 +972,7 @@ class MainActivity : AppCompatActivity() {
             for (serv in listOf("Desayuno", "Almuerzo", "Merienda")) {
                 if (reales.size >= 3) break
                 val p = sessionMgr.getPlatoDiaServicio(this, fIso, serv)?.takeIf { it.isNotBlank() } ?: continue
-                reales.add(HistItem(serv, p, fCorta))
+                reales.add(HistItem(serv, p, fCorta, fIso))
             }
         }
 
@@ -978,11 +992,165 @@ class MainActivity : AppCompatActivity() {
                 pairSub.first.text = formatearNombrePlato(item.plato)
                 pairSub.second.text = item.fechaCorta
                 imgs[i].setImageResource(InicioJefaActivity.obtenerImagenPlatoPorNombre(item.plato))
-                card.setOnClickListener { abrirPreparacionODetalles() }
+                card.setOnClickListener {
+                    mostrarDetalleMenuAnteriorDialog(item.servicio, item.plato, item.fechaCorta, item.fechaIso)
+                }
             } else {
                 card.visibility = View.GONE
             }
         }
+    }
+
+    private fun mostrarDetalleMenuAnteriorDialog(servicio: String, plato: String, fechaCorta: String, fechaIso: String) {
+        val density = resources.displayMetrics.density
+        val card = com.google.android.material.card.MaterialCardView(this).apply {
+            radius = 22 * density
+            cardElevation = 6 * density
+            setCardBackgroundColor(Color.WHITE)
+            strokeColor = Color.parseColor("#FEF3C7")
+            strokeWidth = (1.5f * density).toInt()
+        }
+        val root = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding((20 * density).toInt(), (20 * density).toInt(), (20 * density).toInt(), (18 * density).toInt())
+        }
+        val tvServicio = android.widget.TextView(this).apply {
+            text = servicio.uppercase()
+            setTextColor(Color.parseColor("#2B5424"))
+            textSize = 11f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val headerRow = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).also {
+                it.topMargin = (4 * density).toInt()
+                it.bottomMargin = (12 * density).toInt()
+            }
+        }
+        val tvTitle = android.widget.TextView(this).apply {
+            layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .also { it.marginEnd = (8 * density).toInt() }
+            text = formatearNombrePlato(plato)
+            setTextColor(Color.parseColor("#1B3317"))
+            textSize = 18f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val tvFechaPill = android.widget.TextView(this).apply {
+            text = fechaCorta
+            setTextColor(Color.WHITE)
+            textSize = 11f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor("#FEF3C7"))
+                cornerRadius = 12 * density
+            }
+        }
+        headerRow.addView(tvTitle)
+        headerRow.addView(tvFechaPill)
+
+        val tvSub = android.widget.TextView(this).apply {
+            text = "Componentes y manipuladoras asignadas"
+            setTextColor(Color.parseColor("#64748B"))
+            textSize = 12f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, 0, 0, (10 * density).toInt())
+        }
+        root.addView(tvServicio)
+        root.addView(headerRow)
+        root.addView(tvSub)
+
+        val asigPrefs = getSharedPreferences("ASIGNACIONES_PAE", MODE_PRIVATE)
+        val prefijoFecha = "asig_${fechaIso}_${servicio}_"
+        val asignacionesMenu = mutableMapOf<String, String>()
+        for ((k, v) in asigPrefs.all) {
+            if (k.startsWith(prefijoFecha) && v is String && v.isNotBlank()) {
+                val comp = k.removePrefix(prefijoFecha)
+                asignacionesMenu[comp] = v
+            }
+        }
+
+        val componentesCatalogo = com.example.movilmanupuladora.data.model.MenuPaeCatalog
+            .obtenerComponentesPorNombre(plato)
+
+        if (asignacionesMenu.isNotEmpty() || componentesCatalogo.isNotEmpty()) {
+            val todosComponentes = linkedSetOf<String>().apply {
+                addAll(componentesCatalogo)
+                addAll(asignacionesMenu.keys)
+            }
+            for (comp in todosComponentes) {
+                val resp = asignacionesMenu.entries.firstOrNull {
+                    it.key.equals(comp, true)
+                }?.value ?: "Sin manipuladora registrada"
+
+                val itemCard = com.google.android.material.card.MaterialCardView(this).apply {
+                    layoutParams = android.widget.LinearLayout.LayoutParams(
+                        android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).also { it.bottomMargin = (8 * density).toInt() }
+                    radius = 12 * density
+                    cardElevation = 0f
+                    setCardBackgroundColor(Color.parseColor("#F8FAFC"))
+                    strokeColor = Color.parseColor("#E2E8F0")
+                    strokeWidth = (1 * density).toInt()
+                }
+                val itemRow = android.widget.LinearLayout(this).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                    setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+                }
+                val tvComp = android.widget.TextView(this).apply {
+                    text = comp
+                    setTextColor(Color.parseColor("#1B3317"))
+                    textSize = 13.5f
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                }
+                val tvResp = android.widget.TextView(this).apply {
+                    text = resp
+                    setTextColor(Color.parseColor("#64748B"))
+                    textSize = 12f
+                    setPadding(0, (2 * density).toInt(), 0, 0)
+                }
+                itemRow.addView(tvComp)
+                itemRow.addView(tvResp)
+                itemCard.addView(itemRow)
+                root.addView(itemCard)
+            }
+        } else {
+            val fila = android.widget.TextView(this).apply {
+                text = "Sin detalle de componentes registrado para esta fecha."
+                setTextColor(Color.parseColor("#64748B"))
+                textSize = 12.5f
+            }
+            root.addView(fila)
+        }
+
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setView(card)
+            .create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        val btnCerrar = com.google.android.material.button.MaterialButton(this).apply {
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                (46 * density).toInt()
+            ).also { it.topMargin = (12 * density).toInt() }
+            text = "Cerrar"
+            isAllCaps = false
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#FEF3C7"))
+            cornerRadius = (12 * density).toInt()
+            elevation = 0f
+            setOnClickListener { dialog.dismiss() }
+        }
+        root.addView(btnCerrar)
+        card.addView(root)
+        dialog.show()
     }
 
     private fun formatearNombrePlato(nombre: String?): String {

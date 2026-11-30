@@ -12,6 +12,7 @@ import com.example.movilmanupuladora.ui.manipuladora_Jefe.PreparacionEstadoManag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -57,8 +58,15 @@ object PreparacionSyncManager {
      * y la asistencia de estudiantes del día.
      * Almacena todo en SharedPreferences locales de forma transparente para que cualquier móvil lo refleje.
      */
-    suspend fun sincronizarDesdeBackend(context: Context): Boolean = withContext(Dispatchers.IO) {
+    @Volatile
+    private var ultimaSyncBackendMs: Long = 0L
+
+    suspend fun sincronizarDesdeBackend(context: Context, forzar: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         try {
+            val ahora = System.currentTimeMillis()
+            if (!forzar && (ahora - ultimaSyncBackendMs) < 5_000L) {
+                return@withContext true
+            }
             SessionManager.getToken(context)
             val resp = coroutineScope {
                 val turnosDef = async { RetrofitClient.apiService.obtenerTurnos() }
@@ -69,6 +77,7 @@ object PreparacionSyncManager {
                 menusFechaDef.await()
                 r
             }
+            ultimaSyncBackendMs = System.currentTimeMillis()
             if (!resp.isSuccessful || resp.body().isNullOrEmpty()) {
                 Log.d(TAG, "No se obtuvieron turnos o respuesta vacía: ${resp.code()}")
                 return@withContext false
@@ -162,6 +171,7 @@ object PreparacionSyncManager {
 
             // 2. Componentes asignados: agrupar por UID y Servicio para que Desayuno, Almuerzo y Merienda mantengan sus propios componentes
             val misAsignacionesArray = org.json.JSONArray()
+            val equipoSyncSede = mutableListOf<com.example.movilmanupuladora.ui.manipuladora.NotificacionesManipuladoraManager.AsignacionEquipoSync>()
             val miUidActual = sessionMgr.getUserId()
             val miCorreoActual = sessionMgr.getUserEmail()?.trim()?.lowercase().orEmpty()
             val miNombreActual = sessionMgr.getUserName()?.trim()?.lowercase().orEmpty()
@@ -403,6 +413,17 @@ object PreparacionSyncManager {
                             )
                         }
 
+                        val platoServ = SessionManager(context).getPlatoServicio(context, servTurno).orEmpty()
+                        equipoSyncSede.add(
+                            com.example.movilmanupuladora.ui.manipuladora.NotificacionesManipuladoraManager.AsignacionEquipoSync(
+                                servicio = servTurno,
+                                plato = platoServ,
+                                componente = comp,
+                                estado = estado,
+                                esMia = esMia
+                            )
+                        )
+
                         Log.d(TAG, "Componente de $manipNombre (uid=$uid, correo=$manipCorreo, serv=$servTurno) sincronizado: $comp ($estado)")
                     }
                 }
@@ -411,6 +432,11 @@ object PreparacionSyncManager {
             context.getSharedPreferences("ASIGNACIONES_PAE", Context.MODE_PRIVATE).edit()
                 .putString("mis_asignaciones_json", misAsignacionesArray.toString())
                 .apply()
+
+            if (equipoSyncSede.isNotEmpty()) {
+                com.example.movilmanupuladora.ui.manipuladora.NotificacionesManipuladoraManager
+                    .evaluarEventosDesdeSincronizacion(context, equipoSyncSede)
+            }
 
             // 3. Asistencia de estudiantes compartida en tiempo real (SOLO de la fecha actual, sin arrastrar días anteriores)
             val fechaHoy = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
@@ -551,6 +577,7 @@ object PreparacionSyncManager {
 
             // Sincronizar en la nube con UNA sola llamada GET inicial
             SessionManager.getToken(context)
+            ultimaSyncBackendMs = 0L
             val res = RetrofitClient.apiService.obtenerTurnos()
             if (res.isSuccessful && res.body() != null) {
                 val todosTurnos = res.body()!!
@@ -572,89 +599,93 @@ object PreparacionSyncManager {
                 val idSedeGuardado = SedeContratoManager.resolverIdSedeEfectivo(sessionMgr)
                 val obsSedeTag = if (idSedeGuardado > 0) "[SEDE:$idSedeGuardado]" else ""
                 val idP = existentePlato?.obtenerIdReal()
-                if (idP != null) {
-                    try {
-                        val patchMap = if (obsSedeTag.isNotEmpty()) {
-                            mapOf("nombre_turno" to tagPlato, "observaciones" to obsSedeTag)
+                val fechaHoyObs = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+
+                coroutineScope {
+                    // Plato en paralelo
+                    launch {
+                        if (idP != null) {
+                            runCatching {
+                                val patchMap = if (obsSedeTag.isNotEmpty()) {
+                                    mapOf("nombre_turno" to tagPlato, "observaciones" to obsSedeTag)
+                                } else {
+                                    mapOf("nombre_turno" to tagPlato)
+                                }
+                                RetrofitClient.apiService.patchTurno(idP, patchMap)
+                            }
                         } else {
-                            mapOf("nombre_turno" to tagPlato)
-                        }
-                        RetrofitClient.apiService.patchTurno(idP, patchMap)
-                    } catch (_: Exception) { }
-                } else {
-                    try {
-                        RetrofitClient.apiService.crearTurno(
-                            Turno(nombreTurno = tagPlato, horaInicio = "06:00:00", horaFin = "14:00:00", observaciones = obsSedeTag.ifEmpty { null })
-                        )
-                    } catch (_: Exception) { }
-                }
-
-                // 2. Guardar o actualizar asignación de cada miembro con discriminación por servicio
-                for (a in asignaciones) {
-                    val uidFinal = if (a.idUsuario > 0) a.idUsuario else {
-                        val m = ManipuladorasManager.obtenerManipuladoras().firstOrNull {
-                            it.correo.equals(a.correo, true) || it.nombre.equals(a.nombre, true)
-                        }
-                        when {
-                            m != null && m.idUsuario > 0 -> m.idUsuario
-                            a.correo.contains("pool", true) || a.nombre.contains("pool", true) -> 21
-                            a.correo.contains("deis", true) || a.nombre.contains("deis", true) -> 24
-                            a.correo.contains("andrea", true) || a.nombre.contains("andrea", true) -> 20
-                            a.correo.contains("andres", true) || a.nombre.contains("andres", true) -> 30
-                            else -> 20 + asignaciones.indexOf(a)
+                            runCatching {
+                                RetrofitClient.apiService.crearTurno(
+                                    Turno(nombreTurno = tagPlato, horaInicio = "06:00:00", horaFin = "14:00:00", observaciones = obsSedeTag.ifEmpty { null })
+                                )
+                            }
                         }
                     }
 
-                    val prefixExact = "$PREFIX_COMP$uidFinal:$servLimpio:"
-                    val prefixLegacy = "$PREFIX_COMP$uidFinal:"
-                    val existentesComp = todosTurnos.filter {
-                        val nom = it.obtenerNombreReal().orEmpty()
-                        nom.startsWith(prefixExact) || (nom.startsWith(prefixLegacy) && !nom.contains("Desayuno") && !nom.contains("Almuerzo") && !nom.contains("Merienda"))
-                    }
-
-                    if (a.componente.isNullOrBlank()) {
-                        for (ex in existentesComp) {
-                            val idC = ex.obtenerIdReal() ?: continue
-                            try { RetrofitClient.apiService.eliminarTurno(idC) } catch (_: Exception) { }
+                    // 2. Guardar o actualizar asignación de cada miembro EN PARALELO
+                    for (a in asignaciones) {
+                        val uidFinal = if (a.idUsuario > 0) a.idUsuario else {
+                            val m = ManipuladorasManager.obtenerManipuladoras().firstOrNull {
+                                it.correo.equals(a.correo, true) || it.nombre.equals(a.nombre, true)
+                            }
+                            when {
+                                m != null && m.idUsuario > 0 -> m.idUsuario
+                                a.correo.contains("pool", true) || a.nombre.contains("pool", true) -> 21
+                                a.correo.contains("deis", true) || a.nombre.contains("deis", true) -> 24
+                                a.correo.contains("andrea", true) || a.nombre.contains("andrea", true) -> 20
+                                a.correo.contains("andres", true) || a.nombre.contains("andres", true) -> 30
+                                else -> 20 + asignaciones.indexOf(a)
+                            }
                         }
-                    } else {
-                        val estadoCode = when {
-                            a.estado.contains("proceso", ignoreCase = true) -> "1"
-                            a.estado.contains("final", ignoreCase = true) -> "2"
-                            else -> "0"
-                        }
-                        val compLimpio = a.componente.trim().take(34)
-                        val tagComp = "$PREFIX_COMP$uidFinal:$servLimpio:$estadoCode:$compLimpio"
-                        val fechaHoyObs = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-                        val obs = "${a.correo.trim()}#${a.nombre.trim()}#${a.componente.trim()}#$uidFinal#$estadoCode#$servLimpio#$fechaHoyObs"
 
-                        if (existentesComp.isNotEmpty()) {
+                        val prefixExact = "$PREFIX_COMP$uidFinal:$servLimpio:"
+                        val prefixLegacy = "$PREFIX_COMP$uidFinal:"
+                        val existentesComp = todosTurnos.filter {
+                            val nom = it.obtenerNombreReal().orEmpty()
+                            nom.startsWith(prefixExact) || (nom.startsWith(prefixLegacy) && !nom.contains("Desayuno") && !nom.contains("Almuerzo") && !nom.contains("Merienda"))
+                        }
+
+                        if (a.componente.isNullOrBlank()) {
                             for (ex in existentesComp) {
                                 val idC = ex.obtenerIdReal() ?: continue
-                                var patchRes = try {
-                                    RetrofitClient.apiService.patchTurno(idC, mapOf("nombre_turno" to tagComp, "observaciones" to obs))
-                                } catch (_: Exception) { null }
-
-                                if (patchRes == null || !patchRes.isSuccessful) {
-                                    try {
-                                        RetrofitClient.apiService.patchTurno(idC, mapOf("nombre_turno" to tagComp))
-                                    } catch (_: Exception) { }
-                                }
+                                launch { runCatching { RetrofitClient.apiService.eliminarTurno(idC) } }
                             }
                         } else {
-                            var postRes = try {
-                                RetrofitClient.apiService.crearTurno(Turno(nombreTurno = tagComp, horaInicio = "06:00:00", horaFin = "14:00:00", observaciones = obs))
-                            } catch (_: Exception) { null }
+                            val estadoCode = when {
+                                a.estado.contains("proceso", ignoreCase = true) -> "1"
+                                a.estado.contains("final", ignoreCase = true) -> "2"
+                                else -> "0"
+                            }
+                            val compLimpio = a.componente.trim().take(34)
+                            val tagComp = "$PREFIX_COMP$uidFinal:$servLimpio:$estadoCode:$compLimpio"
+                            val obs = "${a.correo.trim()}#${a.nombre.trim()}#${a.componente.trim()}#$uidFinal#$estadoCode#$servLimpio#$fechaHoyObs"
 
-                            if (postRes == null || !postRes.isSuccessful) {
-                                try {
-                                    RetrofitClient.apiService.crearTurno(Turno(nombreTurno = tagComp, horaInicio = "06:00:00", horaFin = "14:00:00"))
-                                } catch (_: Exception) { }
+                            if (existentesComp.isNotEmpty()) {
+                                for (ex in existentesComp) {
+                                    val idC = ex.obtenerIdReal() ?: continue
+                                    launch {
+                                        val patchRes = runCatching {
+                                            RetrofitClient.apiService.patchTurno(idC, mapOf("nombre_turno" to tagComp, "observaciones" to obs))
+                                        }.getOrNull()
+                                        if (patchRes == null || !patchRes.isSuccessful) {
+                                            runCatching { RetrofitClient.apiService.patchTurno(idC, mapOf("nombre_turno" to tagComp)) }
+                                        }
+                                    }
+                                }
+                            } else {
+                                launch {
+                                    val postRes = runCatching {
+                                        RetrofitClient.apiService.crearTurno(Turno(nombreTurno = tagComp, horaInicio = "06:00:00", horaFin = "14:00:00", observaciones = obs))
+                                    }.getOrNull()
+                                    if (postRes == null || !postRes.isSuccessful) {
+                                        runCatching { RetrofitClient.apiService.crearTurno(Turno(nombreTurno = tagComp, horaInicio = "06:00:00", horaFin = "14:00:00")) }
+                                    }
+                                }
                             }
                         }
                     }
                 }
-                Log.d(TAG, "Asignaciones ($servLimpio) y plato guardados exitosamente en nube")
+                Log.d(TAG, "Asignaciones ($servLimpio) y plato guardados en paralelo exitosamente en nube")
                 return@withContext true
             }
             return@withContext false

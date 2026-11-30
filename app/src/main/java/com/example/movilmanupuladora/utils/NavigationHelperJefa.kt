@@ -144,7 +144,10 @@ object NavigationHelperJefa {
 
         navPreparaciones?.setOnClickListener {
             if (tabActual != TabJefa.PREPARACIONES) {
-                val intent = Intent(activity, com.example.movilmanupuladora.ui.manipuladora_Jefe.AsignarComponentesActivity::class.java)
+                val hoy = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
+                val intent = Intent(activity, com.example.movilmanupuladora.ui.manipuladora_Jefe.AsignarComponentesActivity::class.java).apply {
+                    putExtra("fecha_seleccionada", hoy)
+                }
                 intent.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 activity.startActivity(intent)
                 @Suppress("DEPRECATION")

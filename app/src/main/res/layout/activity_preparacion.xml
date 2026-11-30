@@ -69,7 +69,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Pasos de Preparación"
+                        android:text="Preparaciones"
                         android:textColor="#1E293B"
                         android:textSize="18sp"
                         android:textStyle="bold" />
@@ -95,7 +95,7 @@
                 app:cardBackgroundColor="#FFFFFF"
                 app:cardCornerRadius="20dp"
                 app:cardElevation="2dp"
-                app:strokeColor="#F4B41F"
+                app:strokeColor="#F5B81F"
                 app:strokeWidth="1.5dp">
 
                 <LinearLayout
@@ -127,7 +127,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:gravity="center_vertical"
-                            android:orientation="horizontal">
+                            android:orientation="horizontal"
+                            android:visibility="gone">
 
                             <ImageView
                                 android:layout_width="14dp"
@@ -168,7 +169,7 @@
                                 app:cardBackgroundColor="#FFFFFF"
                                 app:cardCornerRadius="16dp"
                                 app:cardElevation="0dp"
-                                app:strokeColor="#F4B41F"
+                                app:strokeColor="#F5B81F"
                                 app:strokeWidth="2dp">
 
                                 <ImageView
@@ -192,12 +193,21 @@
                                     android:id="@+id/tvNombrePlatoPreparacion"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Cargando plato..."
-                                    android:textColor="#1E293B"
-                                    android:textSize="16.5sp"
+                                    android:text="Cargando..."
+                                    android:textColor="#1B3317"
+                                    android:textSize="17.5sp"
                                     android:textStyle="bold" />
 
-                                <!-- ESTACIÓN (BANNER VERDE OSCURO SIN ICONO) -->
+                                <TextView
+                                    android:id="@+id/tvMenuPreparacionSub"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="4dp"
+                                    android:text="Menú del día"
+                                    android:textColor="#64748B"
+                                    android:textSize="12.5sp" />
+
+                                <!-- ESTACIÓN OCULTA -->
                                 <LinearLayout
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
@@ -206,7 +216,8 @@
                                     android:gravity="center_vertical"
                                     android:orientation="horizontal"
                                     android:paddingHorizontal="10dp"
-                                    android:paddingVertical="4dp">
+                                    android:paddingVertical="4dp"
+                                    android:visibility="gone">
 
                                     <TextView
                                         android:id="@+id/tvComponentePreparacion"
@@ -218,7 +229,7 @@
                                         android:textStyle="bold" />
                                 </LinearLayout>
 
-                                <!-- ESTADO (AMARILLO SUAVE #FEF9E7 CON BORDE DORADO) -->
+                                <!-- ESTADO OCULTO -->
                                 <TextView
                                     android:id="@+id/badgeTurnoPreparacion"
                                     android:layout_width="wrap_content"
@@ -230,7 +241,8 @@
                                     android:text="Estado: Por hacer"
                                     android:textColor="#7A5500"
                                     android:textSize="11.5sp"
-                                    android:textStyle="bold" />
+                                    android:textStyle="bold"
+                                    android:visibility="gone" />
 
                             </LinearLayout>
 
@@ -281,6 +293,33 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <!-- ANIMACIÓN DE PAILA MIENTRAS CARGAN PASOS (CENTRADA) -->
+            <LinearLayout
+                android:id="@+id/layoutCargandoPasos"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:minHeight="180dp"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingVertical="16dp"
+                android:visibility="visible">
+
+                <com.example.movilmanupuladora.ui.manipuladora.PailaSazonandoView
+                    android:layout_width="116dp"
+                    android:layout_height="104dp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Cargando preparación..."
+                    android:textColor="#2B5424"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold" />
+
+            </LinearLayout>
+
             <!-- LISTA DE PASOS DINÁMICA -->
             <LinearLayout
                 android:id="@+id/contenedorPasos"
@@ -289,15 +328,20 @@
                 android:layout_marginTop="8dp"
                 android:orientation="vertical" />
 
-            <!-- BANNER NORMAS BPM Y CONTROL TÉRMICO -->
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <!-- BANNER BIOSEGURIDAD AMARILLO CON ÍCONO ANIMADO -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                app:cardBackgroundColor="#E8F5E9"
+                app:cardBackgroundColor="#FEF7E0"
                 app:cardCornerRadius="16dp"
                 app:cardElevation="1dp"
-                app:strokeColor="#15803D"
+                app:strokeColor="#F5B81F"
                 app:strokeWidth="1.5dp">
 
                 <LinearLayout
@@ -307,12 +351,9 @@
                     android:orientation="horizontal"
                     android:padding="16dp">
 
-                    <ImageView
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:contentDescription="Seguridad"
-                        android:src="@drawable/ic_shield"
-                        app:tint="#15803D" />
+                    <com.example.movilmanupuladora.ui.manipuladora.LavadoManosView
+                        android:layout_width="44dp"
+                        android:layout_height="44dp" />
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -324,17 +365,17 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="RECORDATORIO DE HIGIENE Y COCCIÓN"
-                            android:textColor="#1B3317"
+                            android:text="¡Cuidarnos es parte de alimentar con amor!"
+                            android:textColor="#7A5500"
                             android:textSize="13sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="Lava tus manos, usa gorro y tapabocas, mantén limpia tu área y verifica que los alimentos queden bien cocidos."
-                            android:textColor="#2A5226"
+                            android:layout_marginTop="3dp"
+                            android:text="No olvides usar tu gorro, tapabocas y mantener tus manos limpias. ¡La salud de nuestros niños está en tus manos!"
+                            android:textColor="#78350F"
                             android:textSize="11.5sp" />
 
                     </LinearLayout>
@@ -342,37 +383,45 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- BOTÓN: VER INGREDIENTES DEL PLATO -->
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnVerIngredientesPrep"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+            <!-- BOTONES EN FILA: VER INGREDIENTES (AMARILLO) Y FINALIZAR (VERDE) -->
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                android:backgroundTint="#E6EDE2"
-                android:text="Ver Ingredientes"
-                android:textAllCaps="false"
-                android:textColor="#2B5424"
-                android:textSize="14sp"
-                android:textStyle="bold"
-                app:cornerRadius="14dp"
-                app:strokeColor="#2B5424"
-                app:strokeWidth="1.5dp" />
+                android:orientation="horizontal"
+                android:weightSum="2">
 
-            <!-- BOTÓN: FINALIZAR PLATO -->
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnMarcarPreparado"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginTop="10dp"
-                android:backgroundTint="#2B5424"
-                android:text="Finalizado"
-                android:textAllCaps="false"
-                android:textColor="#FFFFFF"
-                android:textSize="14sp"
-                android:textStyle="bold"
-                app:cornerRadius="14dp"
-                app:elevation="0dp" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnVerIngredientesPrep"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#F5B81F"
+                    android:text="Ver Ingredientes"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold"
+                    app:cornerRadius="14dp"
+                    app:elevation="0dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnMarcarPreparado"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#2B5424"
+                    android:text="Finalizar"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold"
+                    app:cornerRadius="14dp"
+                    app:elevation="0dp" />
+
+            </LinearLayout>
 
         </LinearLayout>
 

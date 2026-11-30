@@ -101,7 +101,7 @@ class TurnoActivity : AppCompatActivity() {
                         !it.estado.contains("listo", ignoreCase = true)
                 }
 
-                val listaActiva = pendientes.ifEmpty { todas }
+                val listaActiva = pendientes
                 val seccionActiva = listaActiva.firstOrNull()?.servicio
                 val itemsSeccion = if (!seccionActiva.isNullOrBlank()) {
                     listaActiva.filter { it.servicio.equals(seccionActiva, ignoreCase = true) }
@@ -109,20 +109,19 @@ class TurnoActivity : AppCompatActivity() {
                     listaActiva
                 }
 
-                val platoMostrar = itemsSeccion.firstOrNull()?.plato?.takeIf { it.isNotBlank() } ?: platoJefa
+                val platoMostrar = itemsSeccion.firstOrNull()?.plato?.takeIf { it.isNotBlank() }
+                    ?: if (pendientes.isNotEmpty()) platoJefa else ""
                 binding.txtSubtituloTurno.text = if (platoMostrar.isNotBlank()) {
                     "Menú: ${limpiarNombreMenu(platoMostrar)}"
                 } else {
-                    "Menú: Por asignar"
+                    "Sin menú asignado"
                 }
 
                 binding.txtPlatoAsignado.text = if (itemsSeccion.isNotEmpty()) {
                     val comps = itemsSeccion.map { it.componente }.distinct().joinToString(" · ")
                     "Preparar componente: $comps  ➔"
-                } else if (!componenteAsignado.isNullOrBlank() && todas.isEmpty()) {
-                    "Preparar componente: $componenteAsignado  ➔"
                 } else {
-                    "Preparar componente: Por asignar  ➔"
+                    "Ir al inicio  ➔"
                 }
 
                 // Mostrar turno real asignado y sección de menú (Desayuno, Almuerzo, Merienda, etc.)
@@ -147,11 +146,11 @@ class TurnoActivity : AppCompatActivity() {
                     else -> "06:00 – 14:00"
                 }
                 val seccionTexto = if (!seccionActiva.isNullOrBlank()) {
-                    seccionActiva.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+                    "Sección de menú: ${seccionActiva.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }}"
                 } else {
-                    "Por asignar"
+                    "Sin componente pendiente asignado"
                 }
-                binding.txtSeccionTurno.text = "Sección de menú: $seccionTexto"
+                binding.txtSeccionTurno.text = seccionTexto
                 binding.txtMensajeTurno.text = "$turnoTexto · $horarioTurno"
             } catch (e: Exception) {
                 Log.e("TurnoActivity", "Error al sincronizar turno: ${e.message}")

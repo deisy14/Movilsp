@@ -561,6 +561,7 @@ class RegistrarEntregaActivity : AppCompatActivity() {
 
         // Bloquear toda edición de la factura y de la firma digital apenas se presiona Enviar
         enviandoEntrega = true
+
         binding.btnAceptarEntrega.isEnabled = false
         binding.btnAceptarEntrega.text = "Enviando..."
         binding.btnRechazarEntrega.isEnabled = false

@@ -122,6 +122,18 @@ class AsignarComponentesActivity : AppCompatActivity() {
         HeaderJefaHelper.actualizarBadge(this, binding.headerComponentes.root)
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        fechaSeleccionada = intent.getStringExtra("fecha_seleccionada") ?: run {
+            SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+        }
+        servicioActual = intent.getStringExtra("servicio") ?: servicioActual
+        configurarFechaVisual()
+        cargarAsignacionesGuardadas()
+        cambiarServicio(servicioActual)
+    }
+
     private fun aplicarSeccionesPermitidasContrato() {
         val permitidas = SedeContratoManager.obtenerSeccionesActivas(this).ifEmpty { setOf("Desayuno") }
         binding.btnTabDesayuno.visibility = if (permitidas.contains("Desayuno")) View.VISIBLE else View.GONE

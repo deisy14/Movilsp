@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 class AvisosActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityAvisosBinding
-    private var todasLasNotificaciones: List<Notificacion> = emptyList()
+    private var todasLasNotificaciones: List<NotificacionesManipuladoraManager.NotifManipItem> = emptyList()
     private var filtroActual: String = "TODAS"
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,14 +61,12 @@ class AvisosActivity : AppCompatActivity() {
 
     private fun configurarMarcarLeidas() {
         binding.btnMarcarLeidas.setOnClickListener {
-            val noLeidas = todasLasNotificaciones.filter { it.leido != true }
+            val noLeidas = todasLasNotificaciones.filter { !it.leida }
             if (noLeidas.isEmpty()) return@setOnClickListener
 
+            NotificacionesManipuladoraManager.marcarTodasLocalesLeidas(this)
             lifecycleScope.launch(Dispatchers.IO) {
-                for (n in noLeidas) {
-                    val id = n.idNotificacion ?: continue
-                    runCatching { RetrofitClient.apiService.marcarNotificacionLeida(id) }
-                }
+                runCatching { RetrofitClient.apiService.marcarTodasLeidas() }
                 withContext(Dispatchers.Main) {
                     cargarNotificacionesDesdeBackend()
                 }
@@ -80,9 +78,7 @@ class AvisosActivity : AppCompatActivity() {
         fun actualizarEstilosBotones(activo: MaterialButton) {
             val botones = listOf(
                 binding.btnFiltroTodas,
-                binding.btnFiltroInventario,
-                binding.btnFiltroPreparaciones,
-                binding.btnFiltroAsistencia
+                binding.btnFiltroPreparaciones
             )
             val strokePx = (1 * resources.displayMetrics.density).toInt()
             for (btn in botones) {
@@ -105,19 +101,9 @@ class AvisosActivity : AppCompatActivity() {
             actualizarEstilosBotones(binding.btnFiltroTodas)
             renderizarLista()
         }
-        binding.btnFiltroInventario.setOnClickListener {
-            filtroActual = "INVENTARIO"
-            actualizarEstilosBotones(binding.btnFiltroInventario)
-            renderizarLista()
-        }
         binding.btnFiltroPreparaciones.setOnClickListener {
             filtroActual = "PREPARACIONES"
             actualizarEstilosBotones(binding.btnFiltroPreparaciones)
-            renderizarLista()
-        }
-        binding.btnFiltroAsistencia.setOnClickListener {
-            filtroActual = "ASISTENCIA"
-            actualizarEstilosBotones(binding.btnFiltroAsistencia)
             renderizarLista()
         }
     }
@@ -125,13 +111,7 @@ class AvisosActivity : AppCompatActivity() {
     private fun cargarNotificacionesDesdeBackend() {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                SessionManager.getToken(this@AvisosActivity)
-                val response = RetrofitClient.apiService.obtenerNotificaciones()
-                val lista = if (response.isSuccessful && response.body() != null) {
-                    response.body()!!.sortedByDescending { it.idNotificacion ?: 0 }
-                } else {
-                    emptyList()
-                }
+                val lista = NotificacionesManipuladoraManager.obtenerNotificacionesUnificadas(this@AvisosActivity)
                 withContext(Dispatchers.Main) {
                     todasLasNotificaciones = lista
                     actualizarResumen()
@@ -148,32 +128,12 @@ class AvisosActivity : AppCompatActivity() {
 
     private fun actualizarResumen() {
         val total = todasLasNotificaciones.size
-        val sinLeer = todasLasNotificaciones.count { it.leido != true }
-        val leidas = total - sinLeer
-        val sede = SessionManager(this).getSedeNombre()?.takeIf { it.isNotBlank() } ?: "tu sede"
-
-        binding.txtTotalAvisos.text = total.toString()
-        binding.txtSinLeerAvisos.text = sinLeer.toString()
-        binding.txtLeidasAvisos.text = leidas.toString()
-        binding.txtResumenAvisos.text = "$total avisos registrados en $sede"
-        binding.btnFiltroTodas.text = "Todas  $total"
-    }
-
-    private fun inferirCategoria(n: Notificacion): String {
-        val txt = "${n.titulo.orEmpty()} ${n.mensaje.orEmpty()} ${n.tipo.orEmpty()}".lowercase()
-        return when {
-            txt.contains("inventario") || txt.contains("stock") || txt.contains("insumo") || txt.contains("entrega") -> "Inventario"
-            txt.contains("asistencia") || txt.contains("racion") || txt.contains("estudiante") -> "Asistencia"
-            txt.contains("menu") || txt.contains("menú") || txt.contains("plato") || txt.contains("prepar") || txt.contains("componente") -> "Preparaciones"
-            else -> "General"
-        }
+        binding.btnFiltroTodas.text = if (total > 0) "Todas  $total" else "Todas"
     }
 
     private fun renderizarLista() {
         val filtradas = when (filtroActual) {
-            "INVENTARIO" -> todasLasNotificaciones.filter { inferirCategoria(it) == "Inventario" }
-            "PREPARACIONES" -> todasLasNotificaciones.filter { inferirCategoria(it) == "Preparaciones" }
-            "ASISTENCIA" -> todasLasNotificaciones.filter { inferirCategoria(it) == "Asistencia" }
+            "PREPARACIONES" -> todasLasNotificaciones.filter { it.categoria == "Preparaciones" }
             else -> todasLasNotificaciones
         }
 
@@ -197,16 +157,13 @@ class AvisosActivity : AppCompatActivity() {
                 binding.contenedorNotificacionesReal,
                 false
             )
-            val cat = inferirCategoria(notif)
-            itemBinding.txtTituloNotif.text = notif.titulo.orEmpty().ifBlank { "Aviso del sistema" }
-            itemBinding.txtMensajeNotif.text = notif.mensaje.orEmpty()
-            itemBinding.txtFechaNotif.text = notif.fecha.orEmpty().take(10)
-            itemBinding.badgeCategoriaNotif.text = cat
+            itemBinding.txtTituloNotif.text = notif.titulo
+            itemBinding.txtMensajeNotif.text = notif.mensaje
+            itemBinding.txtFechaNotif.text = notif.fecha
             itemBinding.imgFlechaDerecha.visibility = View.GONE
             itemBinding.layoutDetallesEntrega.visibility = View.GONE
 
-            val estaLeida = notif.leido == true
-            if (estaLeida) {
+            if (notif.leida) {
                 itemBinding.cardItemNotificacion.setCardBackgroundColor(Color.WHITE)
                 itemBinding.cardItemNotificacion.strokeColor = Color.parseColor("#E2E8F0")
                 itemBinding.cardItemNotificacion.strokeWidth = (1 * density).toInt()
@@ -225,12 +182,16 @@ class AvisosActivity : AppCompatActivity() {
             }
 
             itemBinding.cardItemNotificacion.setOnClickListener {
-                val id = notif.idNotificacion
-                if (!estaLeida && id != null) {
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        runCatching { RetrofitClient.apiService.marcarNotificacionLeida(id) }
-                        withContext(Dispatchers.Main) {
-                            cargarNotificacionesDesdeBackend()
+                if (!notif.leida) {
+                    if (notif.esLocal) {
+                        NotificacionesManipuladoraManager.marcarLocalLeida(this, notif.id)
+                        cargarNotificacionesDesdeBackend()
+                    } else if (notif.idBackend != null) {
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            runCatching { RetrofitClient.apiService.marcarNotificacionLeida(notif.idBackend) }
+                            withContext(Dispatchers.Main) {
+                                cargarNotificacionesDesdeBackend()
+                            }
                         }
                     }
                 }

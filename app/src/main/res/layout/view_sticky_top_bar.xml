@@ -7,15 +7,16 @@
     android:background="@drawable/bg_header_verde_manipuladora"
     android:orientation="vertical">
 
-    <!-- CONTENIDO DE LA BARRA FIJA SUPERIOR (VERDE ESMERALDA CURVO) -->
+    <!-- CONTENIDO DE LA BARRA FIJA SUPERIOR (MISMO TAMAÑO QUE JEFA) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:minHeight="104dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="18dp"
-        android:paddingTop="14dp"
-        android:paddingBottom="18dp">
+        android:paddingHorizontal="20dp"
+        android:paddingTop="18dp"
+        android:paddingBottom="28dp">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -31,7 +32,16 @@
                 android:maxLines="1"
                 android:text="Hola, Manipuladora"
                 android:textColor="#FFFFFF"
-                android:textSize="18sp"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Manipuladora de Alimentos"
+                android:textColor="#FEF3C7"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -43,17 +53,7 @@
                 android:maxLines="1"
                 android:text="Sede asignada"
                 android:textColor="#D7E2D3"
-                android:textSize="12sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
-                android:text="Manipuladora de Alimentos"
-                android:textColor="#F5B81F"
-                android:textSize="11.5sp"
-                android:textStyle="bold"
-                android:visibility="gone" />
+                android:textSize="11.5sp" />
 
         </LinearLayout>
 
@@ -80,20 +80,20 @@
 
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/btnNotificaciones"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:foreground="?attr/selectableItemBackground"
                 app:cardBackgroundColor="#376430"
-                app:cardCornerRadius="20dp"
+                app:cardCornerRadius="22dp"
                 app:cardElevation="0dp"
                 app:strokeColor="#6E8F67"
                 app:strokeWidth="1dp">
 
                 <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
                     android:layout_gravity="center"
                     android:contentDescription="Notificaciones"
                     android:src="@drawable/ic_notificaciones"
@@ -109,7 +109,7 @@
                 android:layout_marginTop="-3dp"
                 android:layout_marginEnd="-3dp"
                 android:background="@drawable/bg_icono_circular"
-                android:backgroundTint="#F5B81F"
+                android:backgroundTint="#FEF3C7"
                 android:elevation="4dp"
                 android:gravity="center"
                 android:text="0"

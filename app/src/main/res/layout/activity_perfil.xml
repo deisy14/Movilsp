@@ -62,7 +62,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="MI PERFIL PAE"
+                        android:text="MI PERFIL"
                         android:textColor="#1E293B"
                         android:textSize="18sp"
                         android:textStyle="bold" />
@@ -87,7 +87,8 @@
                     android:text="Activo en Turno"
                     android:textColor="#15803D"
                     android:textSize="11sp"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    android:visibility="gone" />
 
             </LinearLayout>
 
@@ -142,7 +143,8 @@
                                 android:text="MANIPULADORA DE ALIMENTOS"
                                 android:textColor="#FFFFFF"
                                 android:textSize="10sp"
-                                android:textStyle="bold" />
+                                android:textStyle="bold"
+                                android:visibility="gone" />
 
                             <TextView
                                 android:id="@+id/txtNombreUsuario"
@@ -326,12 +328,13 @@
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- OPCIÓN 2: AVISOS Y NOTIFICACIONES -->
+                <!-- OPCIÓN 2: AVISOS Y NOTIFICACIONES (OCULTA) -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/btnNotificacionesCard"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="10dp"
+                    android:visibility="gone"
                     android:clickable="true"
                     android:focusable="true"
                     android:foreground="?attr/selectableItemBackground"
@@ -459,11 +462,12 @@
 
 
 
-                <!-- OPCIÓN 4: AYUDA Y SOPORTE -->
+                <!-- OPCIÓN 4: AYUDA Y SOPORTE (OCULTA) -->
                 <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="16dp"
+                    android:visibility="gone"
                     android:clickable="true"
                     android:focusable="true"
                     android:foreground="?attr/selectableItemBackground"

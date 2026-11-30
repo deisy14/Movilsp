@@ -18,6 +18,8 @@ import com.example.movilmanupuladora.ui.manipuladora_Jefe.PreparacionEstadoManag
 import com.example.movilmanupuladora.utils.NavigationHelper
 import com.example.movilmanupuladora.utils.SessionManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 class PreparacionActivity : AppCompatActivity() {
@@ -47,7 +49,7 @@ class PreparacionActivity : AppCompatActivity() {
 
         if (platoResolver.isNullOrBlank()) {
             nombrePlatoActual = "Menú no seleccionado"
-            binding.tvNombrePlatoPreparacion.text = "La jefa aún no ha seleccionado el menú de hoy"
+            binding.tvMenuPreparacionSub.text = "La jefa aún no ha seleccionado el menú de hoy"
         } else {
             nombrePlatoActual = platoResolver.trim()
                 .replace(Regex("(?i)^men[uú]\\s*(?:n[°o.]?\\s*)?\\d*\\s*:\\s*"), "")
@@ -56,7 +58,13 @@ class PreparacionActivity : AppCompatActivity() {
             val nombreFormateado = nombrePlatoActual.split(" ").joinToString(" ") { palabra ->
                 palabra.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
             }
-            binding.tvNombrePlatoPreparacion.text = nombreFormateado
+            binding.tvMenuPreparacionSub.text = "Menú: $nombreFormateado"
+        }
+
+        if (!componenteAsignado.isNullOrBlank()) {
+            binding.tvNombrePlatoPreparacion.text = componenteAsignado
+        } else {
+            binding.tvNombrePlatoPreparacion.text = nombrePlatoActual
         }
 
         val miNombre = sessionMgr.getUserName() ?: "Manipuladora"
@@ -96,6 +104,7 @@ class PreparacionActivity : AppCompatActivity() {
             val intent = Intent(this, IngredientesActivity::class.java).apply {
                 putExtra("id_plato", idPlatoLocal)
                 putExtra("nombre_plato", nombrePlatoActual)
+                putExtra("componente_seleccionado", componenteAsignado)
             }
             startActivity(intent)
         }
@@ -222,33 +231,39 @@ class PreparacionActivity : AppCompatActivity() {
             binding.badgeTurnoPreparacion.setTextColor(Color.parseColor("#7A5500"))
             binding.btnMarcarPreparado.isEnabled = true
             binding.btnMarcarPreparado.isClickable = true
-            binding.btnMarcarPreparado.text = "Finalizado"
+            binding.btnMarcarPreparado.text = "Finalizar"
             binding.btnMarcarPreparado.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#2B5424"))
             binding.btnMarcarPreparado.setTextColor(Color.WHITE)
         }
     }
 
     private fun cargarPasosDesdeBackend() {
+        binding.layoutCargandoPasos.visibility = View.VISIBLE
+        binding.contenedorPasos.visibility = View.GONE
         lifecycleScope.launch {
             try {
-                if (idPlatoLocal <= 0 && nombrePlatoActual.isNotBlank()) {
-                    val resPlatos = RetrofitClient.apiService.obtenerPlatos()
-                    if (resPlatos.isSuccessful && !resPlatos.body().isNullOrEmpty()) {
-                        val buscado = nombrePlatoActual.lowercase().trim()
-                        val match = resPlatos.body()!!.firstOrNull { p ->
-                            val nom = (p.nombrePlato ?: "").lowercase()
-                                .replace(Regex("^men[uú]\\s*(?:n[°o.]?\\s*)?\\d*\\s*:\\s*"), "")
-                                .trim()
-                            nom == buscado || nom.contains(buscado) || buscado.contains(nom)
-                        }
-                        if (match != null) {
-                            idPlatoLocal = match.idPlato
-                        }
+                val (resPlatos, response) = coroutineScope {
+                    val pDef = if (idPlatoLocal <= 0 && nombrePlatoActual.isNotBlank()) {
+                        async { runCatching { RetrofitClient.apiService.obtenerPlatos() }.getOrNull() }
+                    } else null
+                    val sDef = async { runCatching { RetrofitClient.apiService.obtenerPasosPreparacion() }.getOrNull() }
+                    Pair(pDef?.await(), sDef.await())
+                }
+
+                if (idPlatoLocal <= 0 && resPlatos != null && resPlatos.isSuccessful && !resPlatos.body().isNullOrEmpty()) {
+                    val buscado = nombrePlatoActual.lowercase().trim()
+                    val match = resPlatos.body()!!.firstOrNull { p ->
+                        val nom = (p.nombrePlato ?: "").lowercase()
+                            .replace(Regex("^men[uú]\\s*(?:n[°o.]?\\s*)?\\d*\\s*:\\s*"), "")
+                            .trim()
+                        nom == buscado || nom.contains(buscado) || buscado.contains(nom)
+                    }
+                    if (match != null) {
+                        idPlatoLocal = match.idPlato
                     }
                 }
 
-                val response = RetrofitClient.apiService.obtenerPasosPreparacion()
-                if (response.isSuccessful && !response.body().isNullOrEmpty()) {
+                if (response != null && response.isSuccessful && !response.body().isNullOrEmpty()) {
                     val todosPasos = response.body()!!
                     val pasosPlato = (if (idPlatoLocal > 0) {
                         todosPasos.filter { it.idPlato == idPlatoLocal }
@@ -272,6 +287,9 @@ class PreparacionActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 mostrarPasos(emptyList())
+            } finally {
+                binding.layoutCargandoPasos.visibility = View.GONE
+                binding.contenedorPasos.visibility = View.VISIBLE
             }
         }
     }
@@ -438,11 +456,38 @@ class PreparacionActivity : AppCompatActivity() {
 
         actualizarVistaEstado(nuevoEstado)
         if (nuevoEstado == PreparacionEstadoManager.ESTADO_FINALIZADA) {
-            val platoNom = sessionMgr.getPlatoJefa(this)
             lifecycleScope.launch {
-                com.example.movilmanupuladora.utils.PreparacionSyncManager.actualizarEstadoEnBackend(this@PreparacionActivity, nuevoEstado, comp)
-                if (platoNom.isNotBlank()) {
-                    com.example.movilmanupuladora.utils.PreparacionSyncManager.descontarInventarioPorFinalizacion(this@PreparacionActivity, platoNom, comp)
+                com.example.movilmanupuladora.utils.PreparacionSyncManager.actualizarEstadoEnBackend(
+                    this@PreparacionActivity,
+                    nuevoEstado,
+                    comp
+                )
+                // El inventario NO se descuenta por componente individual:
+                // solo intentamos cerrar el plato completo en el backend (que valida que todos los componentes estén finalizados).
+                val idSede = com.example.movilmanupuladora.utils.SedeContratoManager
+                    .resolverIdSedeEfectivo(sessionMgr)
+                if (idPlatoLocal > 0 && idSede > 0) {
+                    val fechaHoy = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+                        .format(java.util.Date())
+                    val subsPrefs = getSharedPreferences("SUSTITUCIONES_PLATO", MODE_PRIVATE)
+                    val prefPrefix = "sub_${fechaHoy}_${idPlatoLocal}_"
+                    val sustituciones = mutableMapOf<String, Int>()
+                    for ((k, v) in subsPrefs.all) {
+                        if (k.startsWith(prefPrefix) && v is Int && v > 0) {
+                            sustituciones[k.removePrefix(prefPrefix)] = v
+                        }
+                    }
+                    runCatching {
+                        RetrofitClient.apiService.finalizarPlatoCompleto(
+                            com.example.movilmanupuladora.data.model.FinalizarPlatoRequest(
+                                idPlato = idPlatoLocal,
+                                idSede = idSede,
+                                fecha = fechaHoy,
+                                sustituciones = sustituciones.takeIf { it.isNotEmpty() },
+                                forzar = false
+                            )
+                        )
+                    }
                 }
             }
         }

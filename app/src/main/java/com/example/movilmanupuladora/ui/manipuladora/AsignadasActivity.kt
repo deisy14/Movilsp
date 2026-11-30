@@ -79,6 +79,11 @@ class AsignadasActivity : AppCompatActivity() {
     }
 
     private fun sincronizarConBackend() {
+        val sinTarjetasPrevias = binding.contenedorTarjetasAsignadas.childCount == 0
+        if (sinTarjetasPrevias) {
+            binding.layoutCargandoAsignadas.visibility = View.VISIBLE
+            binding.tvSinComponentesPendientes.visibility = View.GONE
+        }
         binding.tvCargandoHistorial.visibility = View.VISIBLE
         binding.tvSinHistorial.visibility = View.GONE
         lifecycleScope.launch {
@@ -93,6 +98,7 @@ class AsignadasActivity : AppCompatActivity() {
                 cargarDatosRealesAsignadas()
             } catch (_: Exception) {
             } finally {
+                binding.layoutCargandoAsignadas.visibility = View.GONE
                 binding.tvCargandoHistorial.visibility = View.GONE
                 configurarEncabezadoYPlato()
             }
@@ -202,14 +208,7 @@ class AsignadasActivity : AppCompatActivity() {
             textSize = 11f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
-        val tvRaciones = TextView(this).apply {
-            text = racionesTexto
-            setTextColor(android.graphics.Color.parseColor("#64748B"))
-            textSize = 11f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-        }
         topRow.addView(tvHeader)
-        topRow.addView(tvRaciones)
         rootCol.addView(topRow)
 
         val midRow = LinearLayout(this).apply {
@@ -245,7 +244,7 @@ class AsignadasActivity : AppCompatActivity() {
             radius = 36 * density
             cardElevation = 0f
             setCardBackgroundColor(android.graphics.Color.WHITE)
-            strokeColor = android.graphics.Color.parseColor("#F5B81F")
+            strokeColor = android.graphics.Color.parseColor("#FEF3C7")
             strokeWidth = (2 * density).toInt()
         }
         val img = android.widget.ImageView(this).apply {
@@ -330,57 +329,122 @@ class AsignadasActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).also { it.bottomMargin = (8 * density).toInt() }
-                radius = 14 * density
-                cardElevation = 0f
-                setCardBackgroundColor(android.graphics.Color.parseColor("#F7FAF5"))
-                strokeColor = android.graphics.Color.parseColor("#C6D6BF")
-                strokeWidth = (1 * density).toInt()
+                ).also { it.bottomMargin = (10 * density).toInt() }
+                radius = 16 * density
+                cardElevation = 1 * density
+                setCardBackgroundColor(android.graphics.Color.parseColor("#FEF9E7"))
+                strokeColor = android.graphics.Color.parseColor("#FEF3C7")
+                strokeWidth = (1.2f * density).toInt()
                 isClickable = true
                 isFocusable = true
-                setOnClickListener {
-                    abrirPreparacionComponente(platoLimpio, item.componente, item.servicio)
-                }
+            }
+
+            val rowWrapper = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            val accentBar = View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    (5 * density).toInt(),
+                    LinearLayout.LayoutParams.MATCH_PARENT
+                )
+                setBackgroundColor(android.graphics.Color.parseColor("#FEF3C7"))
+            }
+
+            val outerCol = LinearLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                orientation = LinearLayout.VERTICAL
+                setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
             }
 
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
             }
-            val col = LinearLayout(this).apply {
+            val titleCol = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            val fechaHora = listOf(item.fecha, item.hora).filter { it.isNotBlank() }.joinToString(" · ")
-            val tvTop = TextView(this).apply {
-                text = listOf(item.servicio.uppercase(), platoLimpio, fechaHora)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" · ")
-                setTextColor(android.graphics.Color.parseColor("#2B5424"))
-                textSize = 11f
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    .also { it.marginEnd = (8 * density).toInt() }
             }
             val tvComp = TextView(this).apply {
                 text = item.componente
-                setTextColor(android.graphics.Color.parseColor("#1E293B"))
-                textSize = 13.5f
+                setTextColor(android.graphics.Color.parseColor("#1B3317"))
+                textSize = 14.5f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }
+            val tvSubMenu = TextView(this).apply {
+                text = "${item.servicio} · $platoLimpio"
+                setTextColor(android.graphics.Color.parseColor("#7A5500"))
+                textSize = 11.5f
                 setPadding(0, (2 * density).toInt(), 0, 0)
             }
+            titleCol.addView(tvComp)
+            titleCol.addView(tvSubMenu)
+
             val badge = TextView(this).apply {
                 text = "Finalizada ✓"
-                setTextColor(android.graphics.Color.parseColor("#2B5424"))
-                textSize = 11f
+                setTextColor(android.graphics.Color.WHITE)
+                textSize = 10.5f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setBackgroundResource(R.drawable.bg_pill_light_green)
                 setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(android.graphics.Color.parseColor("#FEF3C7"))
+                    cornerRadius = 12 * density
+                }
             }
-            col.addView(tvTop)
-            col.addView(tvComp)
-            row.addView(col)
+            val tvToggle = TextView(this).apply {
+                text = "▾"
+                setTextColor(android.graphics.Color.parseColor("#92400E"))
+                textSize = 14f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding((8 * density).toInt(), 0, 0, 0)
+            }
+
+            val detalleCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = View.GONE
+                setPadding(0, (10 * density).toInt(), 0, 0)
+            }
+            val divider = View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    (1 * density).toInt()
+                ).also { it.bottomMargin = (8 * density).toInt() }
+                setBackgroundColor(android.graphics.Color.parseColor("#FEF3C7"))
+            }
+            val fechaHora = listOf(item.fecha, item.hora).filter { it.isNotBlank() }.joinToString(" · ")
+            val tvDetalleMenu = TextView(this).apply {
+                text = "Menú: $platoLimpio"
+                setTextColor(android.graphics.Color.parseColor("#1E293B"))
+                textSize = 12.5f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }
+            val tvDetalleInfo = TextView(this).apply {
+                text = listOf("Servicio: ${item.servicio}", fechaHora.takeIf { it.isNotBlank() }?.let { "Finalizado: $it" })
+                    .filterNotNull()
+                    .joinToString(" · ")
+                setTextColor(android.graphics.Color.parseColor("#78350F"))
+                textSize = 12f
+                setPadding(0, (3 * density).toInt(), 0, 0)
+            }
+            detalleCol.addView(divider)
+            detalleCol.addView(tvDetalleMenu)
+            detalleCol.addView(tvDetalleInfo)
+
+            row.addView(titleCol)
             row.addView(badge)
-            card.addView(row)
+            row.addView(tvToggle)
+            outerCol.addView(row)
+            outerCol.addView(detalleCol)
+            rowWrapper.addView(accentBar)
+            rowWrapper.addView(outerCol)
+            card.addView(rowWrapper)
+
+            card.setOnClickListener {
+                val abierto = detalleCol.visibility == View.VISIBLE
+                detalleCol.visibility = if (abierto) View.GONE else View.VISIBLE
+                tvToggle.text = if (abierto) "▾" else "▴"
+            }
+
             contenedor.addView(card)
         }
     }

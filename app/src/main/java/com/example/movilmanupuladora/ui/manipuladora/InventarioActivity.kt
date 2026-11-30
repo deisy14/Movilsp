@@ -70,51 +70,96 @@ class InventarioActivity : AppCompatActivity() {
         val disponibles = listaProductosAdmin.count { it.cantidad > 0.0 }
         val agotados = total - disponibles
 
-        val granosCount = listaProductosAdmin.count { it.categoria.equals("Granos", true) }
-        val lacteosCount = listaProductosAdmin.count { it.categoria.equals("Lácteos", true) || it.categoria.equals("Lacteos", true) }
-        val verdurasCount = listaProductosAdmin.count { it.categoria.equals("Verduras", true) }
-
         binding.txtTotalInventario?.text = total.toString()
         binding.txtDisponiblesInventario?.text = disponibles.toString()
         binding.txtAgotadosInventario?.text = agotados.toString()
 
-        binding.tvConteoGranos?.text = granosCount.toString()
-        binding.tvConteoLacteos?.text = lacteosCount.toString()
-        binding.tvConteoVerduras?.text = verdurasCount.toString()
-
         binding.txtInsumosRegistrados?.text = "$total insumos registrados por administración"
         binding.txtConteoProductos?.text = "$total registrados"
+        renderizarCategoriasAmarillas()
     }
 
     private fun configurarBotonesCategorias() {
-        val btnGranos = findViewById<View>(R.id.btnCategoriaGranosCard) ?: findViewById<View>(R.id.btnCategoriaGranos)
-        val btnLacteos = findViewById<View>(R.id.btnCategoriaLacteosCard) ?: findViewById<View>(R.id.btnCategoriaLacteos)
-        val btnVerduras = findViewById<View>(R.id.btnCategoriaVerdurasCard) ?: findViewById<View>(R.id.btnCategoriaVerduras)
+        renderizarCategoriasAmarillas()
+    }
 
-        btnGranos?.setOnClickListener {
-            alternarFiltroCategoria("Granos", btnGranos)
-        }
+    private fun renderizarCategoriasAmarillas() {
+        val contenedor = binding.contenedorCategoriasAmarillas
+        contenedor.removeAllViews()
 
-        btnLacteos?.setOnClickListener {
-            alternarFiltroCategoria("Lácteos", btnLacteos)
-        }
+        val categoriasReales = listaProductosAdmin
+            .groupBy { it.categoria.ifBlank { "Otros" } }
+            .entries
+            .sortedByDescending { it.value.size }
+            .map { it.key to it.value.size }
 
-        btnVerduras?.setOnClickListener {
-            alternarFiltroCategoria("Verduras", btnVerduras)
+        val chips = mutableListOf<Pair<String?, Int>>()
+        chips.add(null to listaProductosAdmin.size)
+        chips.addAll(categoriasReales)
+
+        for ((catNombre, _) in chips) {
+            val esActiva = (catNombre == categoriaFiltroActiva)
+            val card = MaterialCardView(this).apply {
+                radius = dpToPx(14f).toFloat()
+                cardElevation = dpToPx(1f).toFloat()
+                strokeWidth = dpToPx(1.5f)
+                strokeColor = Color.parseColor(if (esActiva) "#D97706" else "#F5B81F")
+                setCardBackgroundColor(Color.parseColor(if (esActiva) "#F5B81F" else "#FFFFFF"))
+                isClickable = true
+                isFocusable = true
+                val lp = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                lp.marginEnd = dpToPx(8f)
+                layoutParams = lp
+            }
+
+            val fila = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dpToPx(14f), dpToPx(8f), dpToPx(14f), dpToPx(8f))
+            }
+
+            val tvNombre = android.widget.TextView(this).apply {
+                text = catNombre ?: "Todas"
+                textSize = 12.5f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(Color.parseColor(if (esActiva) "#FFFFFF" else "#1E293B"))
+            }
+
+            fila.addView(tvNombre)
+            card.addView(fila)
+
+            card.setOnClickListener {
+                if (catNombre == null || categoriaFiltroActiva == catNombre) {
+                    categoriaFiltroActiva = null
+                    adapter.filtrarPorCategoria(null)
+                    binding.txtTituloSeccionProductos.text = "Insumos en Bodega"
+                } else {
+                    categoriaFiltroActiva = catNombre
+                    adapter.filtrarPorCategoria(catNombre)
+                    binding.txtTituloSeccionProductos.text = "Categoría: $catNombre"
+                }
+                renderizarCategoriasAmarillas()
+                actualizarTextoConteo()
+            }
+
+            contenedor.addView(card)
         }
     }
 
     private fun configurarFiltrosResumen() {
         findViewById<View>(R.id.cardTotalInventario)?.setOnClickListener {
             categoriaFiltroActiva = null
-            restablecerEstilosBotones()
+            renderizarCategoriasAmarillas()
             adapter.actualizarLista(listaProductosAdmin)
             binding.txtTituloSeccionProductos.text = "Insumos en Bodega"
             actualizarTextoConteo()
         }
         findViewById<View>(R.id.cardDisponiblesInventario)?.setOnClickListener {
             categoriaFiltroActiva = null
-            restablecerEstilosBotones()
+            renderizarCategoriasAmarillas()
             val disponibles = listaProductosAdmin.filter { it.cantidad > 0.0 }
             adapter.actualizarLista(disponibles)
             binding.txtTituloSeccionProductos.text = "Insumos Disponibles"
@@ -122,55 +167,11 @@ class InventarioActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.cardAgotadosInventario)?.setOnClickListener {
             categoriaFiltroActiva = null
-            restablecerEstilosBotones()
+            renderizarCategoriasAmarillas()
             val agotados = listaProductosAdmin.filter { it.cantidad <= 0.0 }
             adapter.actualizarLista(agotados)
             binding.txtTituloSeccionProductos.text = "Insumos Agotados"
             actualizarTextoConteo()
-        }
-    }
-
-    private fun alternarFiltroCategoria(categoria: String, vistaPulsada: View) {
-        if (categoriaFiltroActiva == categoria) {
-            categoriaFiltroActiva = null
-            restablecerEstilosBotones()
-            adapter.filtrarPorCategoria(null)
-            binding.txtTituloSeccionProductos.text = "Insumos en Bodega"
-        } else {
-            categoriaFiltroActiva = categoria
-            restablecerEstilosBotones()
-            aplicarEstiloBotonActivo(vistaPulsada)
-            adapter.filtrarPorCategoria(categoria)
-            binding.txtTituloSeccionProductos.text = "Inventario: $categoria"
-        }
-        actualizarTextoConteo()
-    }
-
-    private fun restablecerEstilosBotones() {
-        val colorBorde = Color.parseColor("#CBD5E1")
-        val colorBlanco = Color.WHITE
-
-        val tarjetas = listOfNotNull(
-            findViewById<MaterialCardView>(R.id.btnCategoriaGranosCard),
-            findViewById<MaterialCardView>(R.id.btnCategoriaLacteosCard),
-            findViewById<MaterialCardView>(R.id.btnCategoriaVerdurasCard)
-        )
-
-        for (card in tarjetas) {
-            card.setCardBackgroundColor(colorBlanco)
-            card.strokeColor = colorBorde
-            card.strokeWidth = dpToPx(1.0f)
-        }
-    }
-
-    private fun aplicarEstiloBotonActivo(vista: View) {
-        val colorBordeActivo = Color.parseColor("#2B5424")
-        val colorFondoActivo = Color.parseColor("#E6EDE2")
-
-        if (vista is MaterialCardView) {
-            vista.setCardBackgroundColor(colorFondoActivo)
-            vista.strokeColor = colorBordeActivo
-            vista.strokeWidth = dpToPx(2.0f)
         }
     }
 
@@ -188,6 +189,10 @@ class InventarioActivity : AppCompatActivity() {
     }
 
     private fun cargarDatosDesdeServidor() {
+        if (listaProductosAdmin.isEmpty()) {
+            binding.layoutCargandoInventario.visibility = View.VISIBLE
+            binding.rvProductosAdmin.visibility = View.GONE
+        }
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 SessionManager.getToken(this@InventarioActivity)
@@ -289,10 +294,16 @@ class InventarioActivity : AppCompatActivity() {
                         adapter.filtrarPorCategoria(categoriaFiltroActiva)
                     }
                     actualizarTextoConteo()
+                    binding.layoutCargandoInventario.visibility = View.GONE
+                    binding.rvProductosAdmin.visibility = View.VISIBLE
                 }
 
             } catch (e: Exception) {
                 android.util.Log.e("INVENTARIO_SYNC_MANI", "Error al sincronizar inventario: ${e.message}")
+                withContext(Dispatchers.Main) {
+                    binding.layoutCargandoInventario.visibility = View.GONE
+                    binding.rvProductosAdmin.visibility = View.VISIBLE
+                }
             }
         }
     }

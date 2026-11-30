@@ -78,7 +78,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Cantidades, marca y sazón de cada ingr..."
+                        android:text="Cantidad sugerida por componente"
                         android:textColor="#64748B"
                         android:textSize="11.5sp" />
 
@@ -98,11 +98,54 @@
 
             </LinearLayout>
 
-            <!-- TARJETA BLANCA CON CABECERA VERDE Y BORDE DORADO -->
+            <!-- ANIMACIÓN DE PAILA MIENTRAS CARGAN INGREDIENTES -->
+            <LinearLayout
+                android:id="@+id/layoutCargandoIngredientes"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="36dp"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingVertical="16dp"
+                android:visibility="visible">
+
+                <com.example.movilmanupuladora.ui.manipuladora.PailaSazonandoView
+                    android:layout_width="116dp"
+                    android:layout_height="104dp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Cargando ingredientes..."
+                    android:textColor="#2B5424"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold" />
+
+            </LinearLayout>
+
+            <!-- CONTENIDO REAL (SE MUESTRA AL TERMINAR DE CARGAR) -->
+            <LinearLayout
+                android:id="@+id/layoutContenidoIngredientes"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+            <!-- LISTA DE INGREDIENTES DINÁMICA (ARRIBA) -->
+            <LinearLayout
+                android:id="@+id/contenedorIngredientes"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="vertical" />
+
+            <!-- TARJETA DEL MENÚ / COMPONENTE (ABAJO EN AMARILLO SIRAE) -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                app:cardBackgroundColor="#FFFFFF"
+                android:layout_marginTop="14dp"
+                app:cardBackgroundColor="#FEF7E0"
                 app:cardCornerRadius="20dp"
                 app:cardElevation="2dp"
                 app:strokeColor="#F5B81F"
@@ -113,11 +156,11 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical">
 
-                    <!-- CABECERA VERDE DE BORDE A BORDE -->
+                    <!-- CABECERA AMARILLA DE BORDE A BORDE -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:background="#2B5424"
+                        android:background="#F5B81F"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
                         android:paddingHorizontal="16dp"
@@ -127,7 +170,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="DESAYUNO · CONTROL DE GRAMAJE"
+                            android:text="COMPONENTE · CONTROL DE GRAMAJE"
                             android:textColor="#FFFFFF"
                             android:textSize="10.5sp"
                             android:textStyle="bold" />
@@ -163,7 +206,7 @@
                                 app:cardBackgroundColor="#FFFFFF"
                                 app:cardCornerRadius="16dp"
                                 app:cardElevation="0dp"
-                                app:strokeColor="#F4B41F"
+                                app:strokeColor="#F5B81F"
                                 app:strokeWidth="2dp">
 
                                 <ImageView
@@ -211,129 +254,12 @@
 
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- TÍTULO: INGREDIENTES DEL COMPONENTE -->
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:text="Ingredientes para tu preparación"
-                android:textColor="#1B3317"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="Toca cada ingrediente para marcarlo como listo"
-                android:textColor="#64748B"
-                android:textSize="12sp" />
-
-            <!-- CHIPS DE FILTRO (TODOS / BASE DEL PLATO / SAZÓN) -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/chipTodos"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_tag_plato"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:paddingHorizontal="14dp"
-                    android:paddingVertical="7dp"
-                    android:text="Todos"
-                    android:textColor="#64748B"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/chipBasePlato"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_pill_green"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:paddingHorizontal="14dp"
-                    android:paddingVertical="7dp"
-                    android:text="Base del plato"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/chipSazon"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_tag_plato"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:paddingHorizontal="14dp"
-                    android:paddingVertical="7dp"
-                    android:text="Sazón"
-                    android:textColor="#64748B"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-            </LinearLayout>
-
-            <!-- ENCABEZADO DE TABLA (OCULTO PARA DISEÑO EN CUADRÍCULA) -->
+            <!-- BANNER: INGREDIENTES APROBADOS (OCULTO) -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
                 android:visibility="gone"
-                app:cardBackgroundColor="#1B3317"
-                app:cardCornerRadius="12dp"
-                app:cardElevation="1dp"
-                app:strokeWidth="0dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="14dp"
-                    android:paddingVertical="10dp">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="INGREDIENTE, MARCA Y SAZÓN"
-                        android:textColor="#FFFFFF"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="CANTIDAD"
-                        android:textColor="#F4B41F"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- LISTA DE INGREDIENTES DINÁMICA -->
-            <LinearLayout
-                android:id="@+id/contenedorIngredientes"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="vertical" />
-
-            <!-- BANNER: INGREDIENTES APROBADOS -->
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
                 app:cardBackgroundColor="#E8F5E9"
                 app:cardCornerRadius="16dp"
                 app:cardElevation="1dp"
@@ -388,14 +314,16 @@
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
                 android:layout_marginTop="20dp"
-                android:backgroundTint="#F4B41F"
-                android:text="Continuar a preparación"
+                android:backgroundTint="#F5B81F"
+                android:text="Continuar preparación"
                 android:textAllCaps="false"
-                android:textColor="#1B3317"
+                android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:textStyle="bold"
                 app:cornerRadius="14dp"
                 app:elevation="0dp" />
+
+            </LinearLayout>
 
         </LinearLayout>
 

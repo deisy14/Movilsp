@@ -78,7 +78,7 @@
                             android:letterSpacing="0.04"
                             tools:text="BIENVENIDA · SÁBADO / 21 / NOV / 2026"
                             android:text="BIENVENIDA · SÁBADO / 21 / NOV / 2026"
-                            android:textColor="#F4B41F"
+                            android:textColor="#FEF3C7"
                             android:textSize="10.5sp"
                             android:textStyle="bold" />
 
@@ -111,7 +111,7 @@
                         android:id="@+id/cardRacionesBadge"
                         android:layout_width="74dp"
                         android:layout_height="64dp"
-                        app:cardBackgroundColor="#F4B41F"
+                        app:cardBackgroundColor="#FEF3C7"
                         app:cardCornerRadius="20dp"
                         app:cardElevation="0dp"
                         app:strokeWidth="0dp"
@@ -512,6 +512,7 @@
                             android:layout_height="wrap_content"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
+                            android:visibility="gone"
                             app:layout_constraintTop_toTopOf="parent"
                             app:layout_constraintBottom_toBottomOf="parent"
                             app:layout_constraintEnd_toEndOf="parent">
@@ -544,19 +545,19 @@
                         android:orientation="vertical"
                         android:padding="16dp">
 
-                        <!-- FILA PLATO: IMAGEN A LA IZQUIERDA + NOMBRES A LA DERECHA -->
+                        <!-- FILA PLATO: IMAGEN GRANDE CENTRADA + INFORMACIÓN BIEN DISTRIBUIDA -->
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
+                            android:gravity="center_horizontal"
+                            android:orientation="vertical">
 
-                            <!-- IMAGEN DEL PLATO CON BORDE DORADO -->
+                            <!-- IMAGEN DEL PLATO CENTRADA GRANDE -->
                             <com.google.android.material.card.MaterialCardView
                                 android:id="@+id/cardPlatoMain"
-                                android:layout_width="92dp"
-                                android:layout_height="76dp"
-                                app:cardCornerRadius="16dp"
+                                android:layout_width="144dp"
+                                android:layout_height="112dp"
+                                app:cardCornerRadius="18dp"
                                 app:cardElevation="0dp"
                                 app:strokeColor="#E2E8F0"
                                 app:strokeWidth="1dp">
@@ -572,10 +573,10 @@
                             </com.google.android.material.card.MaterialCardView>
 
                             <LinearLayout
-                                android:layout_width="0dp"
+                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="14dp"
-                                android:layout_weight="1"
+                                android:layout_marginTop="12dp"
+                                android:gravity="center_horizontal"
                                 android:orientation="vertical">
 
                                 <TextView
@@ -583,11 +584,12 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:ellipsize="end"
+                                    android:gravity="center"
                                     android:maxLines="2"
-                                    tools:text="Proteico"
+                                    tools:text="Pericos con chocolate"
                                     android:text="Cargando..."
-                                    android:textColor="#0F172A"
-                                    android:textSize="18sp"
+                                    android:textColor="#1B3317"
+                                    android:textSize="18.5sp"
                                     android:textStyle="bold" />
 
                                 <TextView
@@ -596,17 +598,19 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="4dp"
                                     android:ellipsize="end"
+                                    android:gravity="center"
                                     android:maxLines="2"
-                                    tools:text="Plato de hoy: Huevos pericos con arroz blanco"
+                                    tools:text="Tu componente: Torta pastel"
                                     android:text="Cargando menú del día..."
-                                    android:textColor="#1E293B"
-                                    android:textSize="12sp" />
+                                    android:textColor="#2B5424"
+                                    android:textSize="13sp"
+                                    android:textStyle="bold" />
 
                             </LinearLayout>
 
                         </LinearLayout>
 
-                        <!-- INFO COMPONENTE Y ESTADO (SOLO INFORMATIVO, SIN ESTILO DE BOTÓN) -->
+                        <!-- INFO EXTRA OCULTA -->
                         <com.google.android.material.card.MaterialCardView
                             android:id="@+id/cardAccesoAsignadas"
                             android:layout_width="match_parent"
@@ -614,6 +618,7 @@
                             android:layout_marginTop="10dp"
                             android:clickable="false"
                             android:focusable="false"
+                            android:visibility="gone"
                             app:cardBackgroundColor="@android:color/transparent"
                             app:cardCornerRadius="0dp"
                             app:cardElevation="0dp"
@@ -705,7 +710,6 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:layout_marginEnd="8dp"
                     android:clickable="true"
                     android:focusable="true"
                     android:foreground="?attr/selectableItemBackground"
@@ -730,6 +734,7 @@
                             <com.google.android.material.card.MaterialCardView
                                 android:layout_width="32dp"
                                 android:layout_height="32dp"
+                                android:visibility="gone"
                                 app:cardBackgroundColor="#FEF3C7"
                                 app:cardCornerRadius="10dp"
                                 app:cardElevation="0dp"
@@ -800,7 +805,7 @@
 
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- TARJETA 2: ESTADO DE JORNADA -->
+                <!-- TARJETA 2: ESTADO DE JORNADA (OCULTA) -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardEstadoJornada"
                     android:layout_width="0dp"
@@ -810,6 +815,7 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:foreground="?attr/selectableItemBackground"
+                    android:visibility="gone"
                     app:cardBackgroundColor="#FFFFFF"
                     app:cardCornerRadius="20dp"
                     app:cardElevation="2dp"
@@ -1001,7 +1007,7 @@
                                 android:gravity="center_vertical"
                                 android:orientation="horizontal"
                                 android:paddingVertical="3dp">
-                                <View android:layout_width="10dp" android:layout_height="10dp" android:background="#F5B81F" />
+                                <View android:layout_width="10dp" android:layout_height="10dp" android:background="#FEF3C7" />
                                 <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:text="Carbohidratos" android:textColor="#475569" android:textSize="12sp" />
                                 <TextView android:id="@+id/tvNutriCarb" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="56 g" android:textColor="#1E293B" android:textSize="12sp" android:textStyle="bold" />
                             </LinearLayout>

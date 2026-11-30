@@ -68,7 +68,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Alertas de inventario, preparaciones y novedades del sistema"
+                        android:text="Componentes asignados, cambios de turno y novedades"
                         android:textColor="#64748B"
                         android:textSize="12sp" />
 
@@ -78,7 +78,7 @@
                     android:id="@+id/btnMarcarLeidas"
                     android:layout_width="wrap_content"
                     android:layout_height="38dp"
-                    android:backgroundTint="#15803D"
+                    android:backgroundTint="#2B5424"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:text="Marcar leídas"
@@ -91,170 +91,11 @@
 
             </LinearLayout>
 
-            <!-- TARJETA VERDE OSCURO (#15803D): CENTRO DE ALERTAS PAE -->
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                app:cardBackgroundColor="#15803D"
-                app:cardCornerRadius="20dp"
-                app:cardElevation="3dp"
-                app:strokeWidth="0dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="CENTRO DE ALERTAS PAE"
-                        android:textColor="#D9E8D5"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/txtResumenAvisos"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Consultando avisos..."
-                        android:textColor="#FFFFFF"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-
-                    <!-- 3 CAJAS DE RESUMEN -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:orientation="horizontal"
-                        android:weightSum="3">
-
-                        <!-- TOTAL -->
-                        <com.google.android.material.card.MaterialCardView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="4dp"
-                            android:layout_weight="1"
-                            app:cardBackgroundColor="#15803D"
-                            app:cardCornerRadius="12dp"
-                            app:cardElevation="0dp"
-                            app:strokeWidth="0dp">
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:orientation="vertical"
-                                android:padding="12dp">
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="Total"
-                                    android:textColor="#D9E8D5"
-                                    android:textSize="11sp" />
-
-                                <TextView
-                                    android:id="@+id/txtTotalAvisos"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="4dp"
-                                    android:text="0"
-                                    android:textColor="#FFFFFF"
-                                    android:textSize="20sp"
-                                    android:textStyle="bold" />
-
-                            </LinearLayout>
-                        </com.google.android.material.card.MaterialCardView>
-
-                        <!-- SIN LEER (RESALTADO VERDE SUAVE) -->
-                        <com.google.android.material.card.MaterialCardView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginHorizontal="2dp"
-                            android:layout_weight="1"
-                            app:cardBackgroundColor="#DCFCE7"
-                            app:cardCornerRadius="12dp"
-                            app:cardElevation="0dp"
-                            app:strokeWidth="0dp">
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:orientation="vertical"
-                                android:padding="12dp">
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="Sin leer"
-                                    android:textColor="#15803D"
-                                    android:textSize="11sp"
-                                    android:textStyle="bold" />
-
-                                <TextView
-                                    android:id="@+id/txtSinLeerAvisos"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="4dp"
-                                    android:text="0"
-                                    android:textColor="#15803D"
-                                    android:textSize="20sp"
-                                    android:textStyle="bold" />
-
-                            </LinearLayout>
-                        </com.google.android.material.card.MaterialCardView>
-
-                        <!-- LEÍDAS -->
-                        <com.google.android.material.card.MaterialCardView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="4dp"
-                            android:layout_weight="1"
-                            app:cardBackgroundColor="#15803D"
-                            app:cardCornerRadius="12dp"
-                            app:cardElevation="0dp"
-                            app:strokeWidth="0dp">
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:orientation="vertical"
-                                android:padding="12dp">
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="Leídas"
-                                    android:textColor="#D9E8D5"
-                                    android:textSize="11sp" />
-
-                                <TextView
-                                    android:id="@+id/txtLeidasAvisos"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="4dp"
-                                    android:text="0"
-                                    android:textColor="#FFFFFF"
-                                    android:textSize="20sp"
-                                    android:textStyle="bold" />
-
-                            </LinearLayout>
-                        </com.google.android.material.card.MaterialCardView>
-
-                    </LinearLayout>
-
-                </LinearLayout>
-
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- BARRAS / FILTROS RÁPIDOS -->
+            <!-- FILTROS RÁPIDOS -->
             <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="2dp"
                 android:clipToPadding="false"
                 android:overScrollMode="never"
                 android:scrollbars="none">
@@ -265,71 +106,35 @@
                     android:orientation="horizontal"
                     android:paddingBottom="4dp">
 
-                    <!-- TODAS (4) - ACTIVO VERDE OSCURO CON BADGE AMARILLO -->
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnFiltroTodas"
                         style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="40dp"
+                        android:layout_height="38dp"
                         android:layout_marginEnd="6dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
-                        android:text="Todas  4"
+                        android:text="Todas"
                         android:textAllCaps="false"
                         android:textColor="#FFFFFF"
                         android:textSize="12sp"
                         android:textStyle="bold"
-                        app:backgroundTint="#15803D"
+                        app:backgroundTint="#2B5424"
                         app:cornerRadius="12dp"
-                        app:strokeColor="#15803D"
+                        app:strokeColor="#2B5424"
                         app:strokeWidth="1.5dp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnFiltroInventario"
-                        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:layout_marginEnd="6dp"
-                        android:insetTop="0dp"
-                        android:insetBottom="0dp"
-                        android:text="Inventario"
-                        android:textAllCaps="false"
-                        android:textColor="#15803D"
-                        android:textSize="12sp"
-                        android:textStyle="bold"
-                        app:backgroundTint="#FFFFFF"
-                        app:cornerRadius="12dp"
-                        app:strokeColor="#CBD5E1"
-                        app:strokeWidth="1dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnFiltroPreparaciones"
                         style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="40dp"
+                        android:layout_height="38dp"
                         android:layout_marginEnd="6dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:text="Preparaciones"
                         android:textAllCaps="false"
-                        android:textColor="#15803D"
-                        android:textSize="12sp"
-                        android:textStyle="bold"
-                        app:backgroundTint="#FFFFFF"
-                        app:cornerRadius="12dp"
-                        app:strokeColor="#CBD5E1"
-                        app:strokeWidth="1dp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnFiltroAsistencia"
-                        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="40dp"
-                        android:insetTop="0dp"
-                        android:insetBottom="0dp"
-                        android:text="Asistencia"
-                        android:textAllCaps="false"
-                        android:textColor="#15803D"
+                        android:textColor="#2B5424"
                         android:textSize="12sp"
                         android:textStyle="bold"
                         app:backgroundTint="#FFFFFF"

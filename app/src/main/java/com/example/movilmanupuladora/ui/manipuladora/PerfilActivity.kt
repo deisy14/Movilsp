@@ -123,14 +123,21 @@ class PerfilActivity : AppCompatActivity() {
             startActivity(Intent(this, AyudaActivity::class.java))
         }
 
-        // CERRAR SESIÓN
+        // CERRAR SESIÓN CON CONFIRMACIÓN
         btnCerrarSesion?.setOnClickListener {
-            sessionManager.clearSession()
-            val intent = Intent(this, LoginActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            }
-            startActivity(intent)
-            finish()
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("Cerrar sesión")
+                .setMessage("¿Estás segura de que deseas salir de tu cuenta?")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Sí, salir") { _, _ ->
+                    sessionManager.clearSession()
+                    val intent = Intent(this, LoginActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                    }
+                    startActivity(intent)
+                    finish()
+                }
+                .show()
         }
 
         // ==========================================
@@ -157,7 +164,7 @@ class PerfilActivity : AppCompatActivity() {
         val ubicacion = sessionManager.getUbicacionCompleta()
 
         findViewById<android.widget.TextView>(R.id.txtNombreUsuario)?.text = nombre
-        findViewById<android.widget.TextView>(R.id.txtCargoUsuario)?.text = "$cargo · $ubicacion"
+        findViewById<android.widget.TextView>(R.id.txtCargoUsuario)?.text = ubicacion
         findViewById<android.widget.TextView>(R.id.tvInstitucion)?.text = ubicacion
 
         val partes = nombre.trim().split("\\s+".toRegex())
