@@ -136,6 +136,9 @@ class IniciarPreparacionActivity : AppCompatActivity() {
 
             // Sincronizar en la nube asegurando que no se cancele por el ciclo de vida
             CoroutineScope(Dispatchers.Main).launch {
+                val animJob = com.example.movilmanupuladora.utils.ButtonLoadingHelper.iniciarAnimacionPuntos(
+                    this, btnIniciarPreparacion, "Iniciando y sincronizando..."
+                )
                 try {
                     withTimeoutOrNull(5000) {
                         com.example.movilmanupuladora.utils.PreparacionSyncManager.guardarPlatoSeleccionado(
@@ -145,7 +148,9 @@ class IniciarPreparacionActivity : AppCompatActivity() {
                             jornadaIntent
                         )
                     }
-                } catch (_: Exception) { }
+                } catch (_: Exception) { } finally {
+                    animJob.cancel()
+                }
 
                 Toast.makeText(this@IniciarPreparacionActivity, "¡Preparación del menú iniciada exitosamente!", Toast.LENGTH_SHORT).show()
 

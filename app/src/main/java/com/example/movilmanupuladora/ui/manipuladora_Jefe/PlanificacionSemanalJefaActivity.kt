@@ -33,6 +33,9 @@ import com.example.movilmanupuladora.utils.SedeContratoManager
 import com.example.movilmanupuladora.utils.SessionManager
 import com.example.movilmanupuladora.utils.ImageLoaderUtil
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.util.Date
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -1671,6 +1674,18 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
             }
 
             val platoExistente = sessionManager.getPlatoDiaServicio(this, fechaElegidaStr, servicioElegido)
+            val estadoDia = sessionManager.getEstadoMenuDiaServicio(this, fechaElegidaStr, servicioElegido).trim()
+            val platoRechazado = sessionManager.getPlatoRechazadoDiaServicio(this, fechaElegidaStr, servicioElegido).trim()
+            if ((estadoDia.equals("Rechazado", ignoreCase = true) && plato.nombre.equals(platoExistente, ignoreCase = true)) ||
+                (platoRechazado.isNotBlank() && plato.nombre.equals(platoRechazado, ignoreCase = true))
+            ) {
+                Toast.makeText(
+                    this,
+                    "Menú inválido: este plato fue rechazado, debes elegir otro diferente.",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@setOnClickListener
+            }
             dialog.dismiss()
 
             // 2. Si el servicio elegido en esa fecha YA tiene este mismo plato, confirmar si desea quitarlo
@@ -2089,6 +2104,40 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
             return
         }
 
+        // Validar que ningún plato rechazado siga igual sin cambiarse
+        val sdfDiaCorto = SimpleDateFormat("EEEE d MMM", Locale.forLanguageTag("es-CO"))
+        data class CorreccionEnvioItem(val nombrePlato: String, val diaTexto: String, val serv: String, val idPlato: Int)
+        val correcciones = mutableListOf<CorreccionEnvioItem>()
+        for (dia in diasHabiles) {
+            val fechaStr = obtenerClaveFecha(dia)
+            for (tipo in permitidas) {
+                val serv = when (tipo) {
+                    TipoComida.DESAYUNO -> "Desayuno"
+                    TipoComida.ALMUERZO -> "Almuerzo"
+                    TipoComida.MERIENDA -> "Merienda"
+                }
+                val est = sessionManager.getEstadoMenuDiaServicio(this, fechaStr, serv).trim()
+                val platoActual = sessionManager.getPlatoDiaServicio(this, fechaStr, serv).orEmpty().trim()
+                val platoRech = sessionManager.getPlatoRechazadoDiaServicio(this, fechaStr, serv).trim()
+                if (est.equals("Rechazado", ignoreCase = true) &&
+                    (platoActual.isBlank() || platoActual.equals(platoRech, ignoreCase = true))
+                ) {
+                    Toast.makeText(
+                        this,
+                        "Menú inválido: debes cambiar el plato rechazado de $serv antes de enviarlo.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return
+                }
+                val esPendienteOEnviar = est.isBlank() || est.equals("Borrador", ignoreCase = true) || est.equals("Rechazado", ignoreCase = true)
+                if (esPendienteOEnviar && platoRech.isNotBlank() && platoActual.isNotBlank() && !platoActual.equals(platoRech, ignoreCase = true)) {
+                    val idP = sessionManager.getPlatoDiaServicioId(this, fechaStr, serv)
+                    val diaBonito = sdfDiaCorto.format(dia.time).replaceFirstChar { it.uppercase() }
+                    correcciones.add(CorreccionEnvioItem(platoActual, diaBonito, serv, idP))
+                }
+            }
+        }
+
         val dialog = android.app.Dialog(this)
         val vistaDialog = layoutInflater.inflate(R.layout.dialog_confirmar_envio_supervisor, null)
         dialog.setContentView(vistaDialog)
@@ -2097,6 +2146,65 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
             (resources.displayMetrics.widthPixels * 0.90).toInt(),
             android.view.ViewGroup.LayoutParams.WRAP_CONTENT
         )
+
+        val txtTitulo = vistaDialog.findViewById<TextView>(R.id.txtTituloConfirmarEnvio)
+        val layoutCorrecciones = vistaDialog.findViewById<LinearLayout>(R.id.layoutCorreccionesEnvio)
+        if (correcciones.isNotEmpty()) {
+            txtTitulo.text = "Confirmar envío de plato corregido"
+            layoutCorrecciones.visibility = View.VISIBLE
+            layoutCorrecciones.removeAllViews()
+            val density = resources.displayMetrics.density
+            val sizePx = (64 * density).toInt()
+            val padPx = (10 * density).toInt()
+
+            for (corr in correcciones) {
+                val fila = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(padPx, padPx, padPx, padPx)
+                    setBackgroundColor(Color.WHITE)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = (8 * density).toInt() }
+                }
+                val img = ImageView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(sizePx, sizePx).apply {
+                        marginEnd = (12 * density).toInt()
+                    }
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setBackgroundColor(Color.parseColor("#F1F5F9"))
+                }
+                val platoObj = buscarPlatoPorNombre(corr.nombrePlato)
+                val fallbackImg = platoObj?.imagen ?: InicioJefaActivity.obtenerImagenPlatoPorNombre(corr.nombrePlato)
+                ImageLoaderUtil.cargarImagen(
+                    img,
+                    platoObj?.imagenUrl,
+                    fallbackImg
+                )
+                val colTexto = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                val tvNombre = TextView(this).apply {
+                    text = corr.nombrePlato
+                    setTextColor(Color.parseColor("#1E293B"))
+                    textSize = 15f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                }
+                val tvDia = TextView(this).apply {
+                    text = "Corregido para: ${corr.diaTexto} · ${corr.serv}"
+                    setTextColor(Color.parseColor("#64748B"))
+                    textSize = 12.5f
+                    setPadding(0, (4 * density).toInt(), 0, 0)
+                }
+                colTexto.addView(tvNombre)
+                colTexto.addView(tvDia)
+                fila.addView(img)
+                fila.addView(colTexto)
+                layoutCorrecciones.addView(fila)
+            }
+        }
 
         vistaDialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnConfirmarEnvioSupervisor)
             .setOnClickListener {
@@ -2122,8 +2230,10 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
                 val sdfCorto = SimpleDateFormat("d MMM", Locale.forLanguageTag("es-CO"))
                 val rango = "${sdfCorto.format(primerDia.time).replace(".", "")} al ${sdfCorto.format(ultimoDia.time).replace(".", "")}"
 
-                // 1. Enviar al backend solo los menús nuevos/borrador o corregidos tras rechazo (sin alterar los ya aprobados)
+                // 1. Enviar al backend solo los menús nuevos/borrador o corregidos tras rechazo en lotes paralelos
                 val corregidosDesc = mutableListOf<String>()
+                data class MenuEnvioPendiente(val fechaStr: String, val serv: String, val plato: String, val id: Int)
+                val pendientes = mutableListOf<MenuEnvioPendiente>()
                 for (dia in diasHabiles) {
                     val fechaStr = obtenerClaveFecha(dia)
                     for (tipo in obtenerJornadasPermitidas()) {
@@ -2144,15 +2254,37 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
                                 corregidosDesc.add("$serv ($plato) del $fechaStr")
                             }
                             val id = sessionManager.getPlatoDiaServicioId(this@PlanificacionSemanalJefaActivity, fechaStr, serv)
-                            PreparacionSyncManager.guardarPlatoServicio(
-                                this@PlanificacionSemanalJefaActivity,
-                                serv,
-                                plato,
-                                id,
-                                fechaStr,
-                                estadoMenu = "Pendiente"
-                            )
+                            pendientes.add(MenuEnvioPendiente(fechaStr, serv, plato, id))
                         }
+                    }
+                }
+
+                for (lote in pendientes.chunked(4)) {
+                    coroutineScope {
+                        lote.map { item ->
+                            async {
+                                PreparacionSyncManager.guardarPlatoServicio(
+                                    this@PlanificacionSemanalJefaActivity,
+                                    item.serv,
+                                    item.plato,
+                                    item.id,
+                                    item.fechaStr,
+                                    estadoMenu = "Pendiente"
+                                )
+                                sessionManager.saveEstadoMenuDiaServicio(
+                                    this@PlanificacionSemanalJefaActivity,
+                                    item.fechaStr,
+                                    item.serv,
+                                    "Pendiente"
+                                )
+                                sessionManager.savePlatoRechazadoDiaServicio(
+                                    this@PlanificacionSemanalJefaActivity,
+                                    item.fechaStr,
+                                    item.serv,
+                                    ""
+                                )
+                            }
+                        }.awaitAll()
                     }
                 }
 

@@ -58,6 +58,58 @@ object AsistenciaManager {
         editor.apply()
     }
 
+    fun guardarDetalleGradosFechaJornada(
+        context: Context,
+        fecha: String,
+        jornada: String,
+        detalle: Map<String, String>
+    ) {
+        val j = jornada.uppercase(Locale.getDefault())
+        val editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        val prefix = "asist_${fecha}_${j}_"
+        val claves = listOf("jar", "p1", "p2", "p3", "p4", "p5", "s6", "s7", "s8", "s9", "s10", "s11")
+        for (c in claves) {
+            editor.putString(prefix + c, detalle[c].orEmpty())
+        }
+        editor.apply()
+
+        // Actualizar también el detalle combinado de la fecha (Mañana + Tarde)
+        val otraJornada = if (j == "MANANA") "TARDE" else "MANANA"
+        val otroDetalle = obtenerDetalleGradosFechaJornada(context, fecha, otraJornada)
+        val combinado = claves.associateWith { c ->
+            val v1 = detalle[c]?.toIntOrNull() ?: 0
+            val v2 = otroDetalle[c]?.toIntOrNull() ?: 0
+            val sum = v1 + v2
+            if (sum > 0) sum.toString() else ""
+        }
+        guardarDetalleGradosFecha(context, fecha, combinado)
+    }
+
+    fun obtenerDetalleGradosFechaJornada(
+        context: Context,
+        fecha: String,
+        jornada: String
+    ): Map<String, String> {
+        val j = jornada.uppercase(Locale.getDefault())
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefix = "asist_${fecha}_${j}_"
+        val claves = listOf("jar", "p1", "p2", "p3", "p4", "p5", "s6", "s7", "s8", "s9", "s10", "s11")
+        val mapa = claves.associateWith { c -> prefs.getString(prefix + c, "") ?: "" }
+        if (mapa.values.any { it.isNotBlank() }) {
+            return mapa
+        }
+        // Retrocompatibilidad: si es MANANA y no hay clave por jornada, usar el detalle general de la fecha
+        // siempre que TARDE no tenga ya registros propios
+        if (j == "MANANA") {
+            val prefixTarde = "asist_${fecha}_TARDE_"
+            val tieneTarde = claves.any { (prefs.getString(prefixTarde + it, "") ?: "").isNotBlank() }
+            if (!tieneTarde) {
+                return obtenerDetalleGradosFecha(context, fecha)
+            }
+        }
+        return emptyMap()
+    }
+
     fun guardarDetalleGradosHoy(context: Context, detalle: Map<String, String>) {
         guardarDetalleGradosFecha(context, obtenerFechaHoy(), detalle)
     }
@@ -131,6 +183,59 @@ object AsistenciaManager {
             .putInt("asist_${fecha}_primaria", primaria)
             .putInt("asist_${fecha}_secundaria", secundaria)
             .apply()
+    }
+
+    fun guardarTotalFechaJornada(
+        context: Context,
+        fecha: String,
+        jornada: String,
+        primaria: Int,
+        secundaria: Int
+    ) {
+        val j = jornada.uppercase(Locale.getDefault())
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt("asist_${fecha}_${j}_primaria", primaria)
+            .putInt("asist_${fecha}_${j}_secundaria", secundaria)
+            .apply()
+
+        val pM = obtenerPrimariaFechaJornada(context, fecha, "MANANA")
+        val sM = obtenerSecundariaFechaJornada(context, fecha, "MANANA")
+        val pT = obtenerPrimariaFechaJornada(context, fecha, "TARDE")
+        val sT = obtenerSecundariaFechaJornada(context, fecha, "TARDE")
+        guardarTotalFecha(context, fecha, pM + pT, sM + sT)
+    }
+
+    fun obtenerPrimariaFechaJornada(context: Context, fecha: String, jornada: String): Int {
+        val j = jornada.uppercase(Locale.getDefault())
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val saved = prefs.getInt("asist_${fecha}_${j}_primaria", -1)
+        if (saved >= 0) return saved
+        val det = obtenerDetalleGradosFechaJornada(context, fecha, j)
+        if (det.isNotEmpty()) {
+            return listOf("jar", "p1", "p2", "p3", "p4", "p5").sumOf { det[it]?.toIntOrNull() ?: 0 }
+        }
+        if (j == "MANANA") {
+            val savedTarde = prefs.getInt("asist_${fecha}_TARDE_primaria", -1)
+            if (savedTarde < 0) return obtenerPrimariaFecha(context, fecha)
+        }
+        return 0
+    }
+
+    fun obtenerSecundariaFechaJornada(context: Context, fecha: String, jornada: String): Int {
+        val j = jornada.uppercase(Locale.getDefault())
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val saved = prefs.getInt("asist_${fecha}_${j}_secundaria", -1)
+        if (saved >= 0) return saved
+        val det = obtenerDetalleGradosFechaJornada(context, fecha, j)
+        if (det.isNotEmpty()) {
+            return listOf("s6", "s7", "s8", "s9", "s10", "s11").sumOf { det[it]?.toIntOrNull() ?: 0 }
+        }
+        if (j == "MANANA") {
+            val savedTarde = prefs.getInt("asist_${fecha}_TARDE_secundaria", -1)
+            if (savedTarde < 0) return obtenerSecundariaFecha(context, fecha)
+        }
+        return 0
     }
 
     fun obtenerPrimariaFecha(context: Context, fecha: String): Int {

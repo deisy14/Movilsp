@@ -64,7 +64,7 @@ object PreparacionSyncManager {
     suspend fun sincronizarDesdeBackend(context: Context, forzar: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         try {
             val ahora = System.currentTimeMillis()
-            if (!forzar && (ahora - ultimaSyncBackendMs) < 5_000L) {
+            if (!forzar && (ahora - ultimaSyncBackendMs) < 30_000L) {
                 return@withContext true
             }
             SessionManager.getToken(context)
@@ -453,49 +453,38 @@ object PreparacionSyncManager {
                 asigPrefsSync.edit().putBoolean(claveCleanAsist, true).apply()
             }
 
-            val turnosAsist = turnos.filter { it.obtenerNombreReal()?.startsWith(PREFIX_ASIST) == true }
-
-            val turnoAsist = turnosAsist.firstOrNull { t ->
-                val p = t.obtenerNombreReal()!!.removePrefix(PREFIX_ASIST).split(":")
-                val f = if (p.size >= 4) p[3].trim() else ""
-                f == fechaHoy || f.replace("-0", "-") == fechaHoy.replace("-0", "-")
-            }
-
-            if (turnoAsist != null) {
-                val parts = turnoAsist.obtenerNombreReal()!!.removePrefix(PREFIX_ASIST).split(":")
-                if (parts.size >= 3) {
-                    val prim = parts[0].trim().toIntOrNull() ?: 0
-                    val sec = parts[1].trim().toIntOrNull() ?: 0
-                    val tot = parts[2].trim().toIntOrNull() ?: (prim + sec)
-                    val jornada = if (parts.size >= 5) parts[4].trim() else "MANANA"
-                    if (tot > 0) {
-                        AsistenciaManager.guardarPrimaria(context, prim)
-                        AsistenciaManager.guardarSecundaria(context, sec)
-                        if (jornada.contains("tarde", ignoreCase = true)) {
-                            AsistenciaManager.guardarTarde(context, tot)
-                        } else {
-                            AsistenciaManager.guardarManana(context, tot)
-                        }
-
-                        // Restaurar el desglose detallado de grados desde observaciones
-                        val obsAsist = turnoAsist.observaciones.orEmpty()
-                        if (obsAsist.contains("=") && obsAsist.contains(";")) {
-                            val mapaDetalle = mutableMapOf<String, String>()
-                            obsAsist.split(";").forEach { item ->
-                                val kv = item.split("=")
-                                if (kv.size == 2) {
-                                    mapaDetalle[kv[0].trim()] = kv[1].trim()
-                                }
-                            }
-                            if (mapaDetalle.isNotEmpty()) {
-                                AsistenciaManager.guardarDetalleGradosHoy(context, mapaDetalle)
-                            }
-                        }
-
-                        Log.d(TAG, "Asistencia sincronizada desde Turnos: Primaria=$prim, Secundaria=$sec, Total=$tot ($jornada)")
+            // Sincronizar asistencia de HOY exclusivamente desde /api/asistencia-diaria/ (nunca desde Turnos viejos)
+            try {
+                val resAsist = RetrofitClient.apiService.obtenerAsistenciaDiaria()
+                if (resAsist.isSuccessful && resAsist.body() != null) {
+                    val registrosHoy = resAsist.body()!!.filter { it.fecha.trim().startsWith(fechaHoy) }
+                    val ultimosHoy = registrosHoy
+                        .groupBy { it.obtenerIdGradoReal() }
+                        .mapValues { (_, items) -> items.maxByOrNull { it.obtenerIdReal() ?: 0 }!! }
+                    val idsSec = setOf(11, 21, 22, 23, 24, 25)
+                    var primHoy = 0
+                    var secHoy = 0
+                    for ((gid, reg) in ultimosHoy) {
+                        if (gid in idsSec) secHoy += reg.ninosPresentes
+                        else primHoy += reg.ninosPresentes
+                    }
+                    val totHoy = primHoy + secHoy
+                    if (totHoy > 0) {
+                        AsistenciaManager.guardarPrimaria(context, primHoy)
+                        AsistenciaManager.guardarSecundaria(context, secHoy)
+                        AsistenciaManager.guardarManana(context, totHoy)
+                        Log.d(TAG, "Asistencia de hoy sincronizada desde /api/asistencia-diaria/: Prim=$primHoy, Sec=$secHoy")
+                    } else {
+                        context.getSharedPreferences("asistencia_prefs", Context.MODE_PRIVATE).edit()
+                            .remove("asistencia_primaria")
+                            .remove("asistencia_secundaria")
+                            .remove("asistencia_manana")
+                            .remove("asistencia_tarde")
+                            .remove("fecha_asistencia")
+                            .apply()
                     }
                 }
-            }
+            } catch (_: Exception) { }
 
             jefaEditor.putBoolean("componentes_asignados_guardados", true)
             jefaEditor.apply()
@@ -1630,6 +1619,11 @@ object PreparacionSyncManager {
                         if (mPlatoId > 0) mPlatoId else null
                     )
                     sessionMgr.saveEstadoMenuDiaServicio(context, mFecha, servicio, mEstado)
+                    if (mEstado.contains("rechaz", ignoreCase = true)) {
+                        sessionMgr.savePlatoRechazadoDiaServicio(context, mFecha, servicio, nombrePlato)
+                    } else if (mEstado.contains("aprob", ignoreCase = true)) {
+                        sessionMgr.savePlatoRechazadoDiaServicio(context, mFecha, servicio, "")
+                    }
                     sincronizados++
                 }
             }

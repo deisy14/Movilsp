@@ -489,7 +489,20 @@ class TodosLosPlatosActivity : AppCompatActivity() {
                 return
             }
 
-            // 1. Validar si ya fue servido ayer
+            // 1. Validar si este plato fue rechazado para este día y servicio
+            val platoRechazado = sessionMgr.getPlatoRechazadoDiaServicio(this, fechaSeleccionada, servicio).trim()
+            if ((estadoDia.equals("Rechazado", ignoreCase = true) && nombrePlatoActual.equals(platoExistenteDia, ignoreCase = true)) ||
+                (platoRechazado.isNotBlank() && nombrePlatoActual.equals(platoRechazado, ignoreCase = true))
+            ) {
+                Toast.makeText(
+                    this,
+                    "Menú inválido: este plato fue rechazado, debes elegir otro diferente.",
+                    Toast.LENGTH_LONG
+                ).show()
+                return
+            }
+
+            // 2. Validar si ya fue servido ayer
             if (platosAyer.contains(nombrePlatoActual)) {
                 val nombreAyer = SimpleDateFormat("EEEE d", Locale.forLanguageTag("es-CO")).format(calAyer.time)
                 MaterialAlertDialogBuilder(this)

@@ -267,14 +267,24 @@ class RecuperarPasswordActivity : AppCompatActivity() {
         }
     }
 
+    private var jobAnimEnvio: kotlinx.coroutines.Job? = null
+    private var jobAnimRestablecer: kotlinx.coroutines.Job? = null
+
     private fun mostrarCargandoEnvio(cargando: Boolean) {
         binding.btnEnviarCodigo.isEnabled = !cargando
         binding.btnReenviarCodigo.isEnabled = !cargando
         binding.txtCorreoRecuperar.isEnabled = !cargando
 
         if (cargando) {
-            binding.btnEnviarCodigo.text = "Enviando código..."
+            jobAnimEnvio?.cancel()
+            jobAnimEnvio = com.example.movilmanupuladora.utils.ButtonLoadingHelper.iniciarAnimacionPuntos(
+                lifecycleScope,
+                binding.btnEnviarCodigo,
+                "Enviando código..."
+            )
         } else {
+            jobAnimEnvio?.cancel()
+            jobAnimEnvio = null
             binding.btnEnviarCodigo.text = "Enviar código al correo"
         }
     }
@@ -286,8 +296,15 @@ class RecuperarPasswordActivity : AppCompatActivity() {
         binding.txtConfirmarPassword.isEnabled = !cargando
 
         if (cargando) {
-            binding.btnRestablecer.text = "Actualizando en el servidor..."
+            jobAnimRestablecer?.cancel()
+            jobAnimRestablecer = com.example.movilmanupuladora.utils.ButtonLoadingHelper.iniciarAnimacionPuntos(
+                lifecycleScope,
+                binding.btnRestablecer,
+                "Actualizando en el servidor..."
+            )
         } else {
+            jobAnimRestablecer?.cancel()
+            jobAnimRestablecer = null
             binding.btnRestablecer.text = "Restablecer contraseña"
         }
     }

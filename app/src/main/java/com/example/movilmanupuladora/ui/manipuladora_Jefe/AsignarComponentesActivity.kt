@@ -610,6 +610,9 @@ class AsignarComponentesActivity : AppCompatActivity() {
 
         // Sincronizar en PreparacionSyncManager para reflejo en manipuladoras
         lifecycleScope.launch {
+            val animJob = com.example.movilmanupuladora.utils.ButtonLoadingHelper.iniciarAnimacionPuntos(
+                this, binding.btnGuardarAsignacion, "Guardando..."
+            )
             try {
                 val jornadaNombre = servicioActual
                 PreparacionSyncManager.guardarPlatoYAsignacionesCompleto(
@@ -621,6 +624,7 @@ class AsignarComponentesActivity : AppCompatActivity() {
                 )
             } catch (_: Exception) {
             } finally {
+                animJob.cancel()
                 guardandoAsignacion = false
                 binding.btnGuardarAsignacion.isEnabled = true
                 binding.btnGuardarAsignacion.alpha = 1f
