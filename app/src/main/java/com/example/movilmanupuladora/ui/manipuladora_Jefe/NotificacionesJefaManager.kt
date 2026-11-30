@@ -190,12 +190,24 @@ object NotificacionesJefaManager {
     suspend fun sincronizarNotificacionesDelBackend(context: Context) {
         try {
             val res = withContext(Dispatchers.IO) {
-                RetrofitClient.apiService.obtenerNotificaciones()
+                RetrofitClient.apiService.obtenerNotificacionesRaw()
             }
             val listaActual = obtenerNotificacionesSede(context).toMutableList()
 
-            if (res.isSuccessful && !res.body().isNullOrEmpty()) {
-                val notifsBackend = res.body()!!
+            val notifsBackend: List<com.example.movilmanupuladora.data.model.Notificacion> =
+                if (res.isSuccessful && res.body() != null) {
+                    val root = res.body()!!
+                    val arr = when {
+                        root.isJsonArray -> root.asJsonArray
+                        root.isJsonObject && root.asJsonObject.has("results") -> root.asJsonObject.getAsJsonArray("results")
+                        root.isJsonObject && root.asJsonObject.has("data") -> root.asJsonObject.getAsJsonArray("data")
+                        else -> null
+                    }
+                    val type = object : TypeToken<List<com.example.movilmanupuladora.data.model.Notificacion>>() {}.type
+                    if (arr != null) gson.fromJson(arr, type) ?: emptyList() else emptyList()
+                } else emptyList()
+
+            if (notifsBackend.isNotEmpty()) {
 
                 for (nb in notifsBackend) {
                     val tit = nb.titulo?.trim().orEmpty()

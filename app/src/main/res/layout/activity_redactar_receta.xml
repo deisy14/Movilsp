@@ -8,55 +8,12 @@
     android:background="#FAF9F5"
     android:orientation="vertical">
 
-    <!-- ENCABEZADO SUPERIOR -->
-    <LinearLayout
+    <!-- ENCABEZADO SUPERIOR AMARILLO PAE -->
+    <include
         android:id="@+id/headerRedactar"
+        layout="@layout/header_amarillo_jefa"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="#FFFFFF"
-        android:elevation="3dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="16dp"
-        android:paddingTop="16dp"
-        android:paddingBottom="16dp">
-
-        <ImageButton
-            android:id="@+id/btnVolver"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="@drawable/bg_icono_circular"
-            android:contentDescription="Volver"
-            android:padding="8dp"
-            android:src="@drawable/ic_arrow_back"
-            app:tint="#1B3317" />
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="14dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Redactar Receta"
-                android:textColor="#1B3317"
-                android:textSize="20sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="Agrega una nueva receta al menú PAE"
-                android:textColor="#65736A"
-                android:textSize="12sp" />
-
-        </LinearLayout>
-
-    </LinearLayout>
+        android:layout_height="wrap_content" />
 
     <!-- FORMULARIO SCROLLABLE -->
     <ScrollView

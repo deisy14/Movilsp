@@ -54,7 +54,7 @@ class InventarioJefaActivity : AppCompatActivity() {
 
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
-        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = true
 
         binding = ActivityInventarioJefaBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -65,9 +65,9 @@ class InventarioJefaActivity : AppCompatActivity() {
             val statusBarHeight = insets.getInsets(WindowInsetsCompat.Type.systemBars()).top
             view.setPadding(
                 view.paddingLeft,
-                statusBarHeight + dpToPx(10f),
+                statusBarHeight + dpToPx(12f),
                 view.paddingRight,
-                view.paddingBottom
+                dpToPx(24f)
             )
             insets
         }

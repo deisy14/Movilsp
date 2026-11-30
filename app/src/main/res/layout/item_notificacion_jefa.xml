@@ -207,6 +207,25 @@
 
             </LinearLayout>
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnRevisarMenuNotif"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_gravity="end"
+                android:layout_marginTop="10dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:paddingHorizontal="16dp"
+                android:text="Revisar"
+                android:textAllCaps="false"
+                android:textColor="#0F172A"
+                android:textSize="12.5sp"
+                android:textStyle="bold"
+                android:visibility="gone"
+                app:backgroundTint="#F4B41F"
+                app:cornerRadius="17dp"
+                app:elevation="0dp" />
+
             <TextView
                 android:id="@+id/badgeCategoriaNotif"
                 android:layout_width="wrap_content"

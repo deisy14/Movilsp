@@ -25,17 +25,27 @@ class RedactarRecetaActivity : AppCompatActivity() {
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
             val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
+            v.setPadding(systemBars.left, 0, systemBars.right, systemBars.bottom)
             insets
         }
+
+        HeaderJefaHelper.configurar(
+            activity = this,
+            headerRoot = binding.headerRedactar.root,
+            titulo = "Redactar Receta",
+            subtitulo = "Agrega una nueva receta al menú PAE",
+            mostrarVolver = true
+        )
 
         configurarEventos()
     }
 
+    override fun onResume() {
+        super.onResume()
+        HeaderJefaHelper.actualizarBadge(this, binding.headerRedactar.root)
+    }
+
     private fun configurarEventos() {
-        binding.btnVolver.setOnClickListener {
-            finish()
-        }
 
         binding.btnCancelar.setOnClickListener {
             finish()
