@@ -123,21 +123,26 @@ class PerfilActivity : AppCompatActivity() {
             startActivity(Intent(this, AyudaActivity::class.java))
         }
 
-        // CERRAR SESIÓN CON CONFIRMACIÓN
+        // CERRAR SESIÓN CON CONFIRMACIÓN ESTILIZADA
         btnCerrarSesion?.setOnClickListener {
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle("Cerrar sesión")
-                .setMessage("¿Estás segura de que deseas salir de tu cuenta?")
-                .setNegativeButton("Cancelar", null)
-                .setPositiveButton("Sí, salir") { _, _ ->
-                    sessionManager.clearSession()
-                    val intent = Intent(this, LoginActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-                    }
-                    startActivity(intent)
-                    finish()
+            val dialogView = layoutInflater.inflate(R.layout.dialog_confirmar_cerrar_sesion, null)
+            val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setView(dialogView)
+                .create()
+            dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            dialogView.findViewById<View>(R.id.btnCancelarLogout)?.setOnClickListener {
+                dialog.dismiss()
+            }
+            dialogView.findViewById<View>(R.id.btnConfirmarLogout)?.setOnClickListener {
+                dialog.dismiss()
+                sessionManager.clearSession()
+                val intent = Intent(this, LoginActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
                 }
-                .show()
+                startActivity(intent)
+                finish()
+            }
+            dialog.show()
         }
 
         // ==========================================

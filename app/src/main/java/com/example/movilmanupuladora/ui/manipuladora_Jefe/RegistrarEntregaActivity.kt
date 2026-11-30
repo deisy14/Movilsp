@@ -558,7 +558,7 @@ class RegistrarEntregaActivity : AppCompatActivity() {
             finish()
             return
         }
-
+ 
         // Bloquear toda edición de la factura y de la firma digital apenas se presiona Enviar
         enviandoEntrega = true
 
