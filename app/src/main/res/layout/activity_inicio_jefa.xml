@@ -490,17 +490,17 @@
                                 android:text="Desayuno"
                                 android:textColor="#1E293B"
                                 android:textSize="16sp"
-                                android:textStyle="bold" />
+                                android:textStyle="bold"
+                                android:visibility="gone" />
 
                             <TextView
                                 android:id="@+id/badgeEstadoDesayuno"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp"
                                 android:background="@drawable/bg_chip_pendiente"
                                 android:paddingHorizontal="10dp"
                                 android:paddingVertical="3dp"
-                                android:text="Pendiente"
+                                android:text="Pendientes"
                                 android:textColor="#92400E"
                                 android:textSize="11sp"
                                 android:textStyle="bold" />
@@ -531,23 +531,23 @@
                                 android:id="@+id/lblComponenteDesayuno"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp"
+                                android:layout_marginTop="6dp"
                                 android:text="Componente"
                                 android:textColor="#64748B"
-                                android:textSize="10sp"
+                                android:textSize="9sp"
                                 android:visibility="gone" />
 
                             <TextView
                                 android:id="@+id/txtComponenteDesayuno"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
+                                android:layout_marginTop="2dp"
                                 android:ellipsize="end"
-                                android:lineSpacingExtra="2dp"
+                                android:lineSpacingExtra="1.5dp"
                                 android:maxLines="3"
                                 android:text="La manipuladora jefe aún no ha seleccionado el plato para esta jornada"
                                 android:textColor="#64748B"
-                                android:textSize="12sp" />
+                                android:textSize="10.5sp" />
 
                         </LinearLayout>
 
@@ -571,17 +571,17 @@
                                 android:text="Almuerzo"
                                 android:textColor="#1E293B"
                                 android:textSize="16sp"
-                                android:textStyle="bold" />
+                                android:textStyle="bold"
+                                android:visibility="gone" />
 
                             <TextView
                                 android:id="@+id/badgeEstadoAlmuerzo"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp"
                                 android:background="@drawable/bg_chip_pendiente"
                                 android:paddingHorizontal="10dp"
                                 android:paddingVertical="3dp"
-                                android:text="Pendiente"
+                                android:text="Pendientes"
                                 android:textColor="#92400E"
                                 android:textSize="11sp"
                                 android:textStyle="bold" />
@@ -612,23 +612,23 @@
                                 android:id="@+id/lblComponenteAlmuerzo"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp"
+                                android:layout_marginTop="6dp"
                                 android:text="Componente"
                                 android:textColor="#64748B"
-                                android:textSize="10sp"
+                                android:textSize="9sp"
                                 android:visibility="gone" />
 
                             <TextView
                                 android:id="@+id/txtComponenteAlmuerzo"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
+                                android:layout_marginTop="2dp"
                                 android:ellipsize="end"
-                                android:lineSpacingExtra="2dp"
+                                android:lineSpacingExtra="1.5dp"
                                 android:maxLines="3"
                                 android:text="La manipuladora jefe aún no ha seleccionado el plato para esta jornada"
                                 android:textColor="#64748B"
-                                android:textSize="12sp" />
+                                android:textSize="10.5sp" />
 
                         </LinearLayout>
 
@@ -651,17 +651,17 @@
                                 android:text="Merienda"
                                 android:textColor="#1E293B"
                                 android:textSize="16sp"
-                                android:textStyle="bold" />
+                                android:textStyle="bold"
+                                android:visibility="gone" />
 
                             <TextView
                                 android:id="@+id/badgeEstadoMerienda"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp"
                                 android:background="@drawable/bg_chip_pendiente"
                                 android:paddingHorizontal="10dp"
                                 android:paddingVertical="3dp"
-                                android:text="Pendiente"
+                                android:text="Pendientes"
                                 android:textColor="#92400E"
                                 android:textSize="11sp"
                                 android:textStyle="bold" />
@@ -692,23 +692,23 @@
                                 android:id="@+id/lblComponenteMerienda"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp"
+                                android:layout_marginTop="6dp"
                                 android:text="Componente"
                                 android:textColor="#64748B"
-                                android:textSize="10sp"
+                                android:textSize="9sp"
                                 android:visibility="gone" />
 
                             <TextView
                                 android:id="@+id/txtComponenteMerienda"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
+                                android:layout_marginTop="2dp"
                                 android:ellipsize="end"
-                                android:lineSpacingExtra="2dp"
+                                android:lineSpacingExtra="1.5dp"
                                 android:maxLines="3"
                                 android:text="La manipuladora jefe aún no ha seleccionado el plato para esta jornada"
                                 android:textColor="#64748B"
-                                android:textSize="12sp" />
+                                android:textSize="10.5sp" />
 
                         </LinearLayout>
 

@@ -291,16 +291,23 @@ class InicioJefaActivity : AppCompatActivity() {
                 estadoMenu.equals("Aprobada", ignoreCase = true)
 
         if (!nombre.isNullOrBlank() && estaAprobado) {
-            badge.text = "Seleccionado"
+            badge.text = servicio
             badge.setBackgroundResource(R.drawable.bg_chip_seleccionado)
             badge.setTextColor(Color.parseColor("#15803D"))
             img.visibility = View.VISIBLE
-            img.setImageResource(obtenerImagenPlatoPorNombre(nombre))
+            val urlCache = sessionManager.getPlatoImagenUrlCache(this, nombre)
+            com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(
+                img,
+                urlCache,
+                obtenerImagenPlatoPorNombre(nombre)
+            )
             txtNombre.text = nombre
             lblComponente.visibility = View.VISIBLE
-            txtComponente.text = MenuPaeCatalog.obtenerComponentesPorNombre(nombre).joinToString(", ")
+            val compCatalog = MenuPaeCatalog.obtenerComponentesPorNombre(nombre).joinToString(", ")
+            val compCache = sessionManager.getPlatoComponentesCache(this, nombre)
+            txtComponente.text = compCache?.takeIf { it.isNotBlank() } ?: compCatalog
         } else if (!nombre.isNullOrBlank()) {
-            badge.text = "Pendiente"
+            badge.text = "Pendientes"
             badge.setBackgroundResource(R.drawable.bg_chip_pendiente)
             badge.setTextColor(Color.parseColor("#92400E"))
             img.visibility = View.GONE
@@ -308,7 +315,7 @@ class InicioJefaActivity : AppCompatActivity() {
             lblComponente.visibility = View.GONE
             txtComponente.text = "Los platos de esta semana aún no han sido aprobados por el supervisor"
         } else {
-            badge.text = "Pendiente"
+            badge.text = "Pendientes"
             badge.setBackgroundResource(R.drawable.bg_chip_pendiente)
             badge.setTextColor(Color.parseColor("#92400E"))
             img.visibility = View.GONE

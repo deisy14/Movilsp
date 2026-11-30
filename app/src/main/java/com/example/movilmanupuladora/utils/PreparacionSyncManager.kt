@@ -453,11 +453,25 @@ object PreparacionSyncManager {
                 asigPrefsSync.edit().putBoolean(claveCleanAsist, true).apply()
             }
 
-            // Sincronizar asistencia de HOY exclusivamente desde /api/asistencia-diaria/ (nunca desde Turnos viejos)
+            // Sincronizar asistencia de HOY exclusivamente desde /api/asistencia-diaria/ filtrada por la Jefa de esta sede
             try {
                 val resAsist = RetrofitClient.apiService.obtenerAsistenciaDiaria()
                 if (resAsist.isSuccessful && resAsist.body() != null) {
-                    val registrosHoy = resAsist.body()!!.filter { it.fecha.trim().startsWith(fechaHoy) }
+                    val userIdActual = sessionMgr.getUserId()
+                    val rolNorm = sessionMgr.getUserRole()?.lowercase().orEmpty()
+                    val idsJefasSede: Set<Int> = if (rolNorm.contains("jefa") || rolNorm.contains("jefe")) {
+                        if (userIdActual > 0) setOf(userIdActual) else emptySet()
+                    } else {
+                        listaManip
+                            .filter { m -> idSedeActual > 0 && m.idSede == idSedeActual }
+                            .mapNotNull { it.idUsuario.takeIf { id -> id > 0 } ?: it.id.takeIf { id -> id > 0 } }
+                            .toSet()
+                    }
+                    val registrosHoy = resAsist.body()!!.filter { reg ->
+                        if (!reg.fecha.trim().startsWith(fechaHoy)) return@filter false
+                        val regUid = reg.idUsuarioManipuladora ?: reg.usuarioManipuladora ?: return@filter false
+                        idsJefasSede.isNotEmpty() && regUid in idsJefasSede
+                    }
                     val ultimosHoy = registrosHoy
                         .groupBy { it.obtenerIdGradoReal() }
                         .mapValues { (_, items) -> items.maxByOrNull { it.obtenerIdReal() ?: 0 }!! }
@@ -473,7 +487,7 @@ object PreparacionSyncManager {
                         AsistenciaManager.guardarPrimaria(context, primHoy)
                         AsistenciaManager.guardarSecundaria(context, secHoy)
                         AsistenciaManager.guardarManana(context, totHoy)
-                        Log.d(TAG, "Asistencia de hoy sincronizada desde /api/asistencia-diaria/: Prim=$primHoy, Sec=$secHoy")
+                        Log.d(TAG, "Asistencia de hoy sincronizada desde /api/asistencia-diaria/ (sede=$idSedeActual): Prim=$primHoy, Sec=$secHoy")
                     } else {
                         context.getSharedPreferences("asistencia_prefs", Context.MODE_PRIVATE).edit()
                             .remove("asistencia_primaria")

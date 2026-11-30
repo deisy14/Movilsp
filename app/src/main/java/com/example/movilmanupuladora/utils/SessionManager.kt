@@ -521,6 +521,35 @@ class SessionManager(context: Context) {
             .getString(key, null) ?: ""
     }
 
+    fun savePlatoMetaCache(context: Context, nombrePlato: String, imagenUrl: String?, componentes: String?) {
+        val norm = nombrePlato.trim().lowercase()
+        if (norm.isBlank()) return
+        val editor = context.getSharedPreferences("ManipuladoraJefe", Context.MODE_PRIVATE).edit()
+        if (!imagenUrl.isNullOrBlank()) {
+            editor.putString("plato_cache_img_$norm", imagenUrl.trim())
+        }
+        if (!componentes.isNullOrBlank()) {
+            editor.putString("plato_cache_comp_$norm", componentes.trim())
+        }
+        editor.apply()
+    }
+
+    fun getPlatoImagenUrlCache(context: Context, nombrePlato: String): String? {
+        val norm = nombrePlato.trim().lowercase()
+        if (norm.isBlank()) return null
+        return context.getSharedPreferences("ManipuladoraJefe", Context.MODE_PRIVATE)
+            .getString("plato_cache_img_$norm", null)
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    fun getPlatoComponentesCache(context: Context, nombrePlato: String): String? {
+        val norm = nombrePlato.trim().lowercase()
+        if (norm.isBlank()) return null
+        return context.getSharedPreferences("ManipuladoraJefe", Context.MODE_PRIVATE)
+            .getString("plato_cache_comp_$norm", null)
+            ?.takeIf { it.isNotBlank() }
+    }
+
     /**
      * Retorna true si el día tiene al menos un plato ya enviado al supervisor
      * que aún está pendiente de aprobación (excluye Borrador y Aprobado).

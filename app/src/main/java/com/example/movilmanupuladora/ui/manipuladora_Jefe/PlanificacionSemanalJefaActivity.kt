@@ -382,7 +382,7 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
 
     private fun buscarPlatoPorNombre(nombre: String?): InicioJefaActivity.Plato? {
         if (nombre.isNullOrBlank()) return null
-        val todos = (platosDesayuno + platosAlmuerzo + platosMerienda)
+        val todos = (platosDesayuno + platosAlmuerzo + platosMerienda + platosSugeridosIA.values.flatten())
         return todos.firstOrNull { it.nombre.equals(nombre, ignoreCase = true) }
             ?: todos.firstOrNull { it.nombre.contains(nombre, ignoreCase = true) || nombre.contains(it.nombre, ignoreCase = true) }
             ?: run {
@@ -948,10 +948,17 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
                             }
                             val idReal = item.idPlato ?: Math.abs(item.nombrePlato.hashCode())
                             val urlAi = item.obtenerUrlImagenReal()
+                            val compTexto = if (comp.isNotBlank()) comp else "Aporte calórico balanceado con IA según inventario"
+                            sessionManager.savePlatoMetaCache(
+                                this@PlanificacionSemanalJefaActivity,
+                                item.nombrePlato,
+                                urlAi,
+                                compTexto
+                            )
                             InicioJefaActivity.Plato(
                                 id = idReal,
                                 nombre = item.nombrePlato,
-                                componente = if (comp.isNotBlank()) comp else "Aporte calórico balanceado con IA según inventario",
+                                componente = compTexto,
                                 imagen = 0,
                                 imagenUrl = urlAi
                             )
@@ -1789,6 +1796,7 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
         comidaNombre: String,
         calObjetivo: Calendar
     ) {
+        sessionManager.savePlatoMetaCache(this, plato.nombre, plato.imagenUrl, plato.componente)
         val fechaStr = obtenerClaveFecha(calObjetivo)
         val tipoComidaObjetivo = when (comidaNombre.lowercase()) {
             "desayuno" -> TipoComida.DESAYUNO
@@ -2177,9 +2185,10 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
                 }
                 val platoObj = buscarPlatoPorNombre(corr.nombrePlato)
                 val fallbackImg = platoObj?.imagen ?: InicioJefaActivity.obtenerImagenPlatoPorNombre(corr.nombrePlato)
+                val urlImg = platoObj?.imagenUrl ?: sessionManager.getPlatoImagenUrlCache(this, corr.nombrePlato)
                 ImageLoaderUtil.cargarImagen(
                     img,
-                    platoObj?.imagenUrl,
+                    urlImg,
                     fallbackImg
                 )
                 val colTexto = LinearLayout(this).apply {
