@@ -111,7 +111,45 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
             }.toMutableList()
 
             semanaOffset = intent.getIntExtra("semana_offset", 0)
+            val fechaObjetivoExtra = intent.getStringExtra("fecha_objetivo")
+            val servicioObjetivoExtra = intent.getStringExtra("servicio_objetivo")
+            if (!fechaObjetivoExtra.isNullOrBlank()) {
+                try {
+                    val sdfObj = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+                    val dateObj = sdfObj.parse(fechaObjetivoExtra)
+                    if (dateObj != null) {
+                        val calDomActual = Calendar.getInstance().apply {
+                            firstDayOfWeek = Calendar.SUNDAY
+                            set(Calendar.DAY_OF_WEEK, Calendar.SUNDAY)
+                            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                        }
+                        val calDomObj = Calendar.getInstance().apply {
+                            time = dateObj
+                            firstDayOfWeek = Calendar.SUNDAY
+                            set(Calendar.DAY_OF_WEEK, Calendar.SUNDAY)
+                            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                        }
+                        val diffDias = ((calDomObj.timeInMillis - calDomActual.timeInMillis) / (24L * 60L * 60L * 1000L)).toInt()
+                        semanaOffset = diffDias / 7
+                    }
+                } catch (_: Exception) { }
+            }
+            if (!servicioObjetivoExtra.isNullOrBlank()) {
+                comidaSeleccionada = when {
+                    servicioObjetivoExtra.equals("Almuerzo", true) -> TipoComida.ALMUERZO
+                    servicioObjetivoExtra.equals("Merienda", true) -> TipoComida.MERIENDA
+                    else -> TipoComida.DESAYUNO
+                }
+            }
             configurarSemanaSiguiente()
+            if (!fechaObjetivoExtra.isNullOrBlank()) {
+                val idxObj = diasSemanaSiguiente.indexOfFirst { obtenerClaveFecha(it) == fechaObjetivoExtra }
+                if (idxObj != -1) {
+                    diaSeleccionadoSemanaSiguiente = diasSemanaSiguiente[idxObj]
+                    renderizarNumerosSemanaSiguiente()
+                    cargarPlatosSeleccionados()
+                }
+            }
             configurarEventos()
             configurarTabsComida()
             configurarBotonesSeccionesIA()
@@ -407,6 +445,10 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
             estaServicioBloqueadoPorEnvio(diaSeleccionadoSemanaSiguiente, serv)
         }
 
+        val esRechazadoActual = sessionManager
+            .getEstadoMenuDiaServicio(this, obtenerClaveFecha(diaSeleccionadoSemanaSiguiente), servActual)
+            .equals("Rechazado", ignoreCase = true)
+
         if (esFinSem) {
             binding.btnSeleccionarPlato.isEnabled = false
             binding.btnSeleccionarPlato.alpha = 0.45f
@@ -425,7 +467,7 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
             binding.btnSeleccionarPlato.text = "Enviado al supervisor"
             binding.btnGuardarSeleccion.isEnabled = !todosServiciosBloqueados
             binding.btnGuardarSeleccion.alpha = if (todosServiciosBloqueados) 0.45f else 1.0f
-        } else if (!esSemanaAprobadaFijada) {
+        } else if (!esSemanaAprobadaFijada || esRechazadoActual) {
             binding.btnSeleccionarPlato.isEnabled = true
             binding.btnSeleccionarPlato.alpha = 1.0f
             binding.btnGuardarSeleccion.isEnabled = true
@@ -2080,7 +2122,8 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
                 val sdfCorto = SimpleDateFormat("d MMM", Locale.forLanguageTag("es-CO"))
                 val rango = "${sdfCorto.format(primerDia.time).replace(".", "")} al ${sdfCorto.format(ultimoDia.time).replace(".", "")}"
 
-                // 1. Guardar todos los platos de la semana en el backend con estado Pendiente para el Supervisor
+                // 1. Enviar al backend solo los menús nuevos/borrador o corregidos tras rechazo (sin alterar los ya aprobados)
+                val corregidosDesc = mutableListOf<String>()
                 for (dia in diasHabiles) {
                     val fechaStr = obtenerClaveFecha(dia)
                     for (tipo in obtenerJornadasPermitidas()) {
@@ -2089,8 +2132,17 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
                             TipoComida.ALMUERZO -> "Almuerzo"
                             TipoComida.MERIENDA -> "Merienda"
                         }
+                        val estadoActual = sessionManager.getEstadoMenuDiaServicio(this@PlanificacionSemanalJefaActivity, fechaStr, serv).trim()
+                        val esEnviable = estadoActual.isBlank() ||
+                            estadoActual.equals("Borrador", ignoreCase = true) ||
+                            estadoActual.equals("Rechazado", ignoreCase = true)
+                        if (!esEnviable) continue
+
                         val plato = sessionManager.getPlatoDiaServicio(this@PlanificacionSemanalJefaActivity, fechaStr, serv)
                         if (!plato.isNullOrBlank()) {
+                            if (estadoActual.equals("Rechazado", ignoreCase = true)) {
+                                corregidosDesc.add("$serv ($plato) del $fechaStr")
+                            }
                             val id = sessionManager.getPlatoDiaServicioId(this@PlanificacionSemanalJefaActivity, fechaStr, serv)
                             PreparacionSyncManager.guardarPlatoServicio(
                                 this@PlanificacionSemanalJefaActivity,
@@ -2105,8 +2157,18 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
                 }
 
                 // 2. Enviar notificación al Supervisor de esa sede
-                val tituloBody = "Programación semanal enviada - $sedeNombre".toRequestBody("text/plain".toMediaTypeOrNull())
-                val mensajeBody = "La manipuladora jefe de la institución educativa $ieNombre de la sede $sedeNombre ha programado los menús de la semana $rango.".toRequestBody("text/plain".toMediaTypeOrNull())
+                val tituloNotifSup = if (corregidosDesc.isNotEmpty()) {
+                    "Corrección de menú enviada - $sedeNombre"
+                } else {
+                    "Programación semanal enviada - $sedeNombre"
+                }
+                val mensajeNotifSup = if (corregidosDesc.isNotEmpty()) {
+                    "La manipuladora jefe de la sede $sedeNombre actualizó el menú rechazado: ${corregidosDesc.joinToString(", ")}. Por favor revisar y aprobar o rechazar."
+                } else {
+                    "La manipuladora jefe de la institución educativa $ieNombre de la sede $sedeNombre ha programado los menús de la semana $rango."
+                }
+                val tituloBody = tituloNotifSup.toRequestBody("text/plain".toMediaTypeOrNull())
+                val mensajeBody = mensajeNotifSup.toRequestBody("text/plain".toMediaTypeOrNull())
 
                 try {
                     RetrofitClient.apiService.enviarNotificacion(tituloBody, mensajeBody, null)

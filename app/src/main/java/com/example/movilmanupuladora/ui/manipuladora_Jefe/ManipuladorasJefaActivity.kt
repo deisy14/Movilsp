@@ -79,16 +79,12 @@ class ManipuladorasJefaActivity : AppCompatActivity() {
         binding = ActivityManipuladorasJefaBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.headerTurnos) { view, insets ->
-            val statusBarHeight = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).top
-            view.setPadding(
-                view.paddingLeft,
-                statusBarHeight + (10 * resources.displayMetrics.density).toInt(),
-                view.paddingRight,
-                view.paddingBottom
-            )
-            insets
-        }
+        HeaderJefaHelper.configurar(
+            activity = this,
+            headerRoot = binding.headerTurnos.root,
+            titulo = "Asignación de turnos",
+            subtitulo = "Programa el horario de tu equipo"
+        )
 
         sessionManager = SessionManager(this)
 
@@ -414,10 +410,11 @@ class ManipuladorasJefaActivity : AppCompatActivity() {
 
         fun aplicarEstilo(card: MaterialCardView, text: TextView, check: View, seleccionada: Boolean) {
             if (seleccionada) {
-                card.setCardBackgroundColor(Color.parseColor("#F4B41F"))
-                card.strokeWidth = 0
+                card.setCardBackgroundColor(Color.parseColor("#FEF3C7"))
+                card.strokeColor = Color.parseColor("#EBD078")
+                card.strokeWidth = strokeWidthPx
                 check.visibility = View.VISIBLE
-                text.setTextColor(Color.parseColor("#1E293B"))
+                text.setTextColor(Color.parseColor("#92400E"))
             } else {
                 card.setCardBackgroundColor(Color.parseColor("#FFFFFF"))
                 card.strokeColor = Color.parseColor("#CBD5E1")
@@ -441,51 +438,32 @@ class ManipuladorasJefaActivity : AppCompatActivity() {
             if (!validarPermisoEdicion()) return@setOnClickListener
 
             val baseCal = calendarInicio ?: Calendar.getInstance()
-
-            DatePickerDialog(
-                this,
-                { _, year, month, dayOfMonth ->
-                    calendarInicio = Calendar.getInstance().apply {
-                        set(Calendar.YEAR, year)
-                        set(Calendar.MONTH, month)
-                        set(Calendar.DAY_OF_MONTH, dayOfMonth)
-                    }
-                    if (calendarFin != null && calendarFin!!.before(calendarInicio)) {
-                        calendarFin = Calendar.getInstance().apply { time = calendarInicio!!.time }
-                    }
-                    actualizarTextosFechas()
-                },
-                baseCal.get(Calendar.YEAR),
-                baseCal.get(Calendar.MONTH),
-                baseCal.get(Calendar.DAY_OF_MONTH)
-            ).show()
+            CalendarioHistorialDialogHelper.mostrar(
+                activity = this,
+                titulo = "Fecha de inicio del turno",
+                fechaInicial = baseCal
+            ) { elegida ->
+                calendarInicio = elegida
+                if (calendarFin != null && calendarFin!!.before(calendarInicio)) {
+                    calendarFin = Calendar.getInstance().apply { time = calendarInicio!!.time }
+                }
+                actualizarTextosFechas()
+            }
         }
 
         binding.cardFechaFin.setOnClickListener {
             if (!validarPermisoEdicion()) return@setOnClickListener
 
             val baseCal = calendarFin ?: calendarInicio ?: Calendar.getInstance()
-
-            DatePickerDialog(
-                this,
-                { _, year, month, dayOfMonth ->
-                    val temp = Calendar.getInstance().apply {
-                        set(Calendar.YEAR, year)
-                        set(Calendar.MONTH, month)
-                        set(Calendar.DAY_OF_MONTH, dayOfMonth)
-                    }
-                    val inicio = calendarInicio
-                    if (inicio != null && temp.before(inicio)) {
-                        Toast.makeText(this, "La fecha de finalización no puede ser anterior a la de inicio", Toast.LENGTH_SHORT).show()
-                    } else {
-                        calendarFin = temp
-                        actualizarTextosFechas()
-                    }
-                },
-                baseCal.get(Calendar.YEAR),
-                baseCal.get(Calendar.MONTH),
-                baseCal.get(Calendar.DAY_OF_MONTH)
-            ).show()
+            CalendarioHistorialDialogHelper.mostrar(
+                activity = this,
+                titulo = "Fecha de finalización del turno",
+                fechaInicial = baseCal,
+                fechaMinima = calendarInicio
+            ) { elegida ->
+                calendarFin = elegida
+                actualizarTextosFechas()
+            }
         }
     }
 
@@ -559,9 +537,10 @@ class ManipuladorasJefaActivity : AppCompatActivity() {
             val (card, text) = par
             val activo = diasActivos.contains(dia)
             if (activo) {
-                card.setCardBackgroundColor(Color.parseColor("#F4B41F"))
-                card.strokeWidth = 0
-                text.setTextColor(Color.parseColor("#1E293B"))
+                card.setCardBackgroundColor(Color.parseColor("#FEF3C7"))
+                card.strokeColor = Color.parseColor("#EBD078")
+                card.strokeWidth = strokeWidthPx
+                text.setTextColor(Color.parseColor("#92400E"))
                 text.typeface = Typeface.DEFAULT_BOLD
             } else {
                 card.setCardBackgroundColor(Color.parseColor("#FFFFFF"))
@@ -828,6 +807,7 @@ class ManipuladorasJefaActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        HeaderJefaHelper.actualizarBadge(this, binding.headerTurnos.root)
         sincronizarManipuladoras()
     }
 }

@@ -587,6 +587,11 @@ class SessionManager(context: Context) {
             "ASIGNACIONES_PAE",
             Context.MODE_PRIVATE
         )
+        val fechaHoyComp = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
+        val ultimaFechaComp = asigPrefs.getString("ultima_fecha_comp", "").orEmpty()
+        if (ultimaFechaComp.isNotBlank() && !ultimaFechaComp.endsWith(fechaHoyComp)) {
+            return null
+        }
 
         val rol = getUserRole()?.lowercase() ?: ""
         val compJefa = jefaPrefs.getString("comp_jefa", null)

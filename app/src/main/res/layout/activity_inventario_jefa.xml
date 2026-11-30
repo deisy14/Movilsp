@@ -19,8 +19,8 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="20dp"
-        android:paddingTop="14dp"
-        android:paddingBottom="22dp">
+        android:paddingTop="12dp"
+        android:paddingBottom="24dp">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -32,7 +32,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Inventario"
-                android:textColor="#FFFFFF"
+                android:textColor="#1E293B"
                 android:textSize="20sp"
                 android:textStyle="bold" />
 
@@ -40,12 +40,13 @@
                 android:id="@+id/txtJornadaTitulo"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
+                android:layout_marginTop="2dp"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="Sede"
-                android:textColor="#FFFDF5"
-                android:textSize="12.5sp" />
+                android:textColor="#1E293B"
+                android:textSize="12sp"
+                android:textStyle="bold" />
 
         </LinearLayout>
 
@@ -59,19 +60,19 @@
 
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/btnNotificacionesInv"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:foreground="?attr/selectableItemBackground"
                 app:cardBackgroundColor="#FFFFFF"
-                app:cardCornerRadius="20dp"
-                app:cardElevation="2dp"
+                app:cardCornerRadius="22dp"
+                app:cardElevation="3dp"
                 app:strokeWidth="0dp">
 
                 <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
                     android:layout_gravity="center"
                     android:contentDescription="Notificaciones"
                     android:src="@drawable/ic_notificaciones"
@@ -84,14 +85,14 @@
                 android:layout_width="18dp"
                 android:layout_height="18dp"
                 android:layout_gravity="top|end"
-                android:layout_marginTop="-2dp"
-                android:layout_marginEnd="-2dp"
                 android:background="@drawable/bg_badge_notificacion"
-                android:elevation="6dp"
+                android:elevation="8dp"
                 android:gravity="center"
+                android:includeFontPadding="false"
                 android:textColor="#FFFFFF"
-                android:textSize="9.5sp"
+                android:textSize="10sp"
                 android:textStyle="bold"
+                android:translationZ="8dp"
                 android:visibility="gone" />
 
         </FrameLayout>
@@ -99,14 +100,14 @@
         <!-- AVATAR CON INICIALES -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/btnPerfilInv"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:clickable="true"
             android:focusable="true"
             android:foreground="?attr/selectableItemBackground"
             app:cardBackgroundColor="#FFFFFF"
-            app:cardCornerRadius="20dp"
-            app:cardElevation="2dp"
+            app:cardCornerRadius="22dp"
+            app:cardElevation="3dp"
             app:strokeWidth="0dp">
 
             <TextView
@@ -116,7 +117,7 @@
                 android:gravity="center"
                 android:text="PA"
                 android:textColor="#1B3317"
-                android:textSize="13sp"
+                android:textSize="16sp"
                 android:textStyle="bold" />
 
         </com.google.android.material.card.MaterialCardView>

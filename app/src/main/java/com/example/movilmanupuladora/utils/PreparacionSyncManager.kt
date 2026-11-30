@@ -194,6 +194,26 @@ object PreparacionSyncManager {
                 }
             }
 
+            val fechaHoySync = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+            val claveCleanHoy = "clean_v3_$fechaHoySync"
+            val asigPrefsSync = context.getSharedPreferences("ASIGNACIONES_PAE", Context.MODE_PRIVATE)
+            if (asigPrefsSync.getString("ultima_fecha_comp", "") != claveCleanHoy) {
+                val edAsigClean = asigPrefsSync.edit()
+                asigPrefsSync.all.keys.filter {
+                    it.startsWith("comp_") ||
+                        it.startsWith("asig_${fechaHoySync}_") ||
+                        it.startsWith("asig_uid_${fechaHoySync}_") ||
+                        it.startsWith("asig_correo_${fechaHoySync}_") ||
+                        it.startsWith("asig_pool_${fechaHoySync}_") ||
+                        it.startsWith("asig_deis_${fechaHoySync}_")
+                }.forEach { edAsigClean.remove(it) }
+                edAsigClean.putString("ultima_fecha_comp", claveCleanHoy)
+                edAsigClean.remove("mis_asignaciones_json")
+                edAsigClean.apply()
+
+                jefaPrefs.all.keys.filter { it.startsWith("comp_") }.forEach { jefaEditor.remove(it) }
+            }
+
             for ((keyUS, t) in turnosPorUsuarioYServicio) {
                 val partsKey = keyUS.split(":")
                 val uid = partsKey[0].toIntOrNull() ?: continue
@@ -257,6 +277,24 @@ object PreparacionSyncManager {
                             obsNombre.contains("jefa", true) ||
                             obsNombre.contains("jefe", true) ||
                             (rolSession.contains("jef") && (uid == uidSession || (obsCorreo.isNotBlank() && obsCorreo.equals(emailSession, true))))
+
+                    val obsFechaGeneral = (if (obsParts.size > 6 && obsParts[6].isNotBlank()) obsParts[6].trim() else "")
+                        .ifBlank { t.fecha?.take(10).orEmpty() }
+                    if (obsFechaGeneral != fechaHoySync) {
+                        if (obsFechaGeneral.isNotBlank()) {
+                            val obsJornadaHist = if (obsParts.size > 5 && obsParts[5].isNotBlank()) obsParts[5].trim() else ""
+                            val sKeyHist = if (servTurno.isNotBlank()) servTurno else when {
+                                obsJornadaHist.contains("almuerzo", ignoreCase = true) -> "Almuerzo"
+                                obsJornadaHist.contains("merienda", ignoreCase = true) -> "Merienda"
+                                else -> "Desayuno"
+                            }
+                            asigPrefsSync.edit()
+                                .putString("asig_${obsFechaGeneral}_${sKeyHist}_$comp", obsNombre.ifBlank { "Manipuladora" })
+                                .putInt("asig_uid_${obsFechaGeneral}_${sKeyHist}_$comp", uid)
+                                .apply()
+                        }
+                        continue
+                    }
 
                     if (esJefaTurno) {
                         val nombreJ = if (obsNombre.isNotBlank()) obsNombre else (sessionMgr.getUserName() ?: "Jefa de Cocina")
@@ -374,15 +412,28 @@ object PreparacionSyncManager {
                 .putString("mis_asignaciones_json", misAsignacionesArray.toString())
                 .apply()
 
-            // 3. Asistencia de estudiantes compartida en tiempo real (priorizar hoy y más reciente)
+            // 3. Asistencia de estudiantes compartida en tiempo real (SOLO de la fecha actual, sin arrastrar días anteriores)
             val fechaHoy = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+            val claveCleanAsist = "clean_asist_v1_$fechaHoy"
+            if (!asigPrefsSync.getBoolean(claveCleanAsist, false)) {
+                val asistPrefs = context.getSharedPreferences("asistencia_prefs", Context.MODE_PRIVATE)
+                asistPrefs.edit()
+                    .remove("asistencia_primaria")
+                    .remove("asistencia_secundaria")
+                    .remove("asistencia_manana")
+                    .remove("asistencia_tarde")
+                    .remove("fecha_asistencia")
+                    .apply()
+                asigPrefsSync.edit().putBoolean(claveCleanAsist, true).apply()
+            }
+
             val turnosAsist = turnos.filter { it.obtenerNombreReal()?.startsWith(PREFIX_ASIST) == true }
 
             val turnoAsist = turnosAsist.firstOrNull { t ->
                 val p = t.obtenerNombreReal()!!.removePrefix(PREFIX_ASIST).split(":")
                 val f = if (p.size >= 4) p[3].trim() else ""
                 f == fechaHoy || f.replace("-0", "-") == fechaHoy.replace("-0", "-")
-            } ?: turnosAsist.maxByOrNull { it.obtenerIdReal() ?: 0 }
+            }
 
             if (turnoAsist != null) {
                 val parts = turnoAsist.obtenerNombreReal()!!.removePrefix(PREFIX_ASIST).split(":")
@@ -1363,8 +1414,12 @@ object PreparacionSyncManager {
         val fechaHoy = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
         val miNombre = sessionMgr.getUserName().orEmpty()
         val miCorreo = sessionMgr.getUserEmail().orEmpty()
-        val rawJson = context.getSharedPreferences("ASIGNACIONES_PAE", Context.MODE_PRIVATE)
-            .getString("mis_asignaciones_json", null)
+        val asigPrefs = context.getSharedPreferences("ASIGNACIONES_PAE", Context.MODE_PRIVATE)
+        val ultimaFecha = asigPrefs.getString("ultima_fecha_comp", "").orEmpty()
+        if (ultimaFecha.isNotBlank() && !ultimaFecha.endsWith(fechaHoy)) {
+            return emptyList()
+        }
+        val rawJson = asigPrefs.getString("mis_asignaciones_json", null)
 
         val resultado = mutableListOf<MiAsignacionItem>()
         if (!rawJson.isNullOrBlank()) {

@@ -16,6 +16,18 @@
         android:orientation="vertical"
         android:padding="20dp">
 
+        <TextView
+            android:id="@+id/txtTituloDialogoManipuladora"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="14dp"
+            android:gravity="center"
+            android:text="Seleccionar manipuladora"
+            android:textColor="#1E293B"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
         <!-- CONTENEDOR DINÁMICO DE OPCIONES (TODAS Y POR MANIPULADORA) -->
         <LinearLayout
             android:id="@+id/contenedorOpciones"

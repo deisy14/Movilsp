@@ -80,6 +80,11 @@ class HistorialNotificacionesJefaActivity : AppCompatActivity() {
                 val esLeida = notif.leida || entregaYaRecibida || NotificacionesJefaManager.esLeida(this, notif.id)
 
                 val textoCompleto = "${notif.titulo} ${notif.mensaje}"
+                val esRechazoMenu = textoCompleto.contains("rechaz", ignoreCase = true) ||
+                        textoCompleto.contains("cambiar el menú", ignoreCase = true) ||
+                        textoCompleto.contains("cambiar el menu", ignoreCase = true) ||
+                        textoCompleto.contains("devuelto", ignoreCase = true) ||
+                        textoCompleto.contains("corrección", ignoreCase = true)
                 val esEntrega = textoCompleto.contains("entrega", ignoreCase = true) ||
                         textoCompleto.contains("remisi", ignoreCase = true) ||
                         textoCompleto.contains("despach", ignoreCase = true) ||
@@ -153,6 +158,39 @@ class HistorialNotificacionesJefaActivity : AppCompatActivity() {
                     }
                 } else {
                     itemBinding.imgFlechaDerecha.setOnClickListener(null)
+                }
+
+                if (esRechazoMenu) {
+                    itemBinding.btnRevisarMenuNotif.visibility = View.VISIBLE
+                    itemBinding.btnRevisarMenuNotif.setOnClickListener {
+                        NotificacionesJefaManager.marcarLeida(this, notif.id)
+                        if (notif.id.startsWith("backend_")) {
+                            val idBackend = notif.id.removePrefix("backend_").toIntOrNull()
+                            if (idBackend != null) {
+                                lifecycleScope.launch {
+                                    try {
+                                        com.example.movilmanupuladora.data.api.RetrofitClient.apiService
+                                            .marcarNotificacionLeida(idBackend)
+                                    } catch (_: Exception) { }
+                                }
+                            }
+                        }
+                        val fechaObj = Regex("\\d{4}-\\d{2}-\\d{2}").find(textoCompleto)?.value
+                        val servObj = when {
+                            textoCompleto.contains("almuerzo", ignoreCase = true) -> "Almuerzo"
+                            textoCompleto.contains("merienda", ignoreCase = true) -> "Merienda"
+                            textoCompleto.contains("desayuno", ignoreCase = true) -> "Desayuno"
+                            else -> null
+                        }
+                        val intent = Intent(this, PlanificacionSemanalJefaActivity::class.java).apply {
+                            if (!fechaObj.isNullOrBlank()) putExtra("fecha_objetivo", fechaObj)
+                            if (!servObj.isNullOrBlank()) putExtra("servicio_objetivo", servObj)
+                        }
+                        startActivity(intent)
+                    }
+                } else {
+                    itemBinding.btnRevisarMenuNotif.visibility = View.GONE
+                    itemBinding.btnRevisarMenuNotif.setOnClickListener(null)
                 }
 
                 itemBinding.cardItemNotificacion.setOnClickListener {

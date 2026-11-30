@@ -11,35 +11,12 @@
     android:orientation="vertical"
     tools:context=".ui.manipuladora_Jefe.ManipuladorasJefaActivity">
 
-    <!-- ENCABEZADO FIJO (ESTILO WHATSAPP): TÍTULO Y SUBTÍTULO -->
-    <LinearLayout
+    <!-- ENCABEZADO FIJO AMARILLO PAE -->
+    <include
         android:id="@+id/headerTurnos"
+        layout="@layout/header_amarillo_jefa"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="#FAF9F5"
-        android:orientation="vertical"
-        android:paddingHorizontal="20dp"
-        android:paddingTop="12dp"
-        android:paddingBottom="8dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="0dp"
-            android:text="Asignación de turnos"
-            android:textColor="#1E293B"
-            android:textSize="24sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Programa el horario de tu equipo"
-            android:textColor="#64748B"
-            android:textSize="14sp" />
-
-    </LinearLayout>
+        android:layout_height="wrap_content" />
 
     <!-- ===================================================== -->
     <!-- CONTENIDO CON SCROLL                                  -->

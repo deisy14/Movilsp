@@ -68,16 +68,12 @@ class AsignarComponentesActivity : AppCompatActivity() {
         binding = ActivityAsignarComponentesBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.headerComponentes) { view, insets ->
-            val statusBarHeight = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).top
-            view.setPadding(
-                view.paddingLeft,
-                statusBarHeight + (10 * resources.displayMetrics.density).toInt(),
-                view.paddingRight,
-                view.paddingBottom
-            )
-            insets
-        }
+        HeaderJefaHelper.configurar(
+            activity = this,
+            headerRoot = binding.headerComponentes.root,
+            titulo = "Asignar componentes",
+            subtitulo = "Elige quién preparará cada componente"
+        )
 
         sessionManager = SessionManager(this)
 
@@ -121,6 +117,11 @@ class AsignarComponentesActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        HeaderJefaHelper.actualizarBadge(this, binding.headerComponentes.root)
+    }
+
     private fun aplicarSeccionesPermitidasContrato() {
         val permitidas = SedeContratoManager.obtenerSeccionesActivas(this).ifEmpty { setOf("Desayuno") }
         binding.btnTabDesayuno.visibility = if (permitidas.contains("Desayuno")) View.VISIBLE else View.GONE
@@ -143,14 +144,6 @@ class AsignarComponentesActivity : AppCompatActivity() {
     }
 
     private fun configurarEventos() {
-        binding.btnInfo.setOnClickListener {
-            MaterialAlertDialogBuilder(this)
-                .setTitle("Asignación de componentes")
-                .setMessage("En esta pantalla puedes asignar a cada cocinera el componente que preparará para cada servicio del día (Desayuno, Almuerzo o Merienda).\n\nLas porciones se calculan automáticamente con base en el registro de asistencia de primaria y secundaria.")
-                .setPositiveButton("Entendido", null)
-                .show()
-        }
-
         binding.btnTabDesayuno.setOnClickListener {
             cambiarServicio("Desayuno")
         }
@@ -451,57 +444,89 @@ class AsignarComponentesActivity : AppCompatActivity() {
             return
         }
 
-        val dialogBinding = com.example.movilmanupuladora.databinding.DialogSeleccionarCocineraBinding.inflate(layoutInflater)
-        dialogBinding.txtTituloSeleccionarCocinera.text = "Asignar cocinera para:\n\"$componente\""
+        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_seleccionar_manipuladora, null)
+        val txtTitulo = dialogView.findViewById<TextView>(R.id.txtTituloDialogoManipuladora)
+        val contenedorOpciones = dialogView.findViewById<android.widget.LinearLayout>(R.id.contenedorOpciones)
+        val btnAceptar = dialogView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnAceptarDialogo)
+        val btnCancelar = dialogView.findViewById<TextView>(R.id.btnCancelarDialogo)
 
-        val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setView(dialogBinding.root)
+        txtTitulo.visibility = View.VISIBLE
+        txtTitulo.text = "Asignar componente $componente"
+
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setView(dialogView)
             .create()
-
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
-        val items = mutableListOf<String>()
-        cocinerasActivas.forEach { items.add(it.nombre) }
+        data class OpcionCocinera(val id: Int, val nombre: String, val manipuladora: ManipuladorasManager.Manipuladora?)
+        val items = mutableListOf<OpcionCocinera>()
+        cocinerasActivas.forEach { m -> items.add(OpcionCocinera(m.id, m.nombre, m)) }
         if (cocineraActual != null) {
-            items.add("✕ Quitar asignación")
+            items.add(OpcionCocinera(-99, "Quitar asignación", null))
         }
 
-        val adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<androidx.recyclerview.widget.RecyclerView.ViewHolder>() {
-            override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): androidx.recyclerview.widget.RecyclerView.ViewHolder {
-                val itemBinding = com.example.movilmanupuladora.databinding.ItemCocineraDialogBinding.inflate(layoutInflater, parent, false)
-                return object : androidx.recyclerview.widget.RecyclerView.ViewHolder(itemBinding.root) {}
-            }
+        var idSeleccionadoTemp = cocineraActual?.id ?: cocinerasActivas.first().id
+        val vistasOpciones = mutableListOf<View>()
 
-            override fun onBindViewHolder(holder: androidx.recyclerview.widget.RecyclerView.ViewHolder, position: Int) {
-                val itemBinding = com.example.movilmanupuladora.databinding.ItemCocineraDialogBinding.bind(holder.itemView)
-                val texto = items[position]
-                itemBinding.txtNombreCocineraItem.text = texto
-                if (texto.startsWith("✕")) {
-                    itemBinding.txtNombreCocineraItem.setTextColor(android.graphics.Color.parseColor("#DC2626"))
+        fun refrescarVistas() {
+            val density = resources.displayMetrics.density
+            val strokeWidthPx = (1.5f * density).toInt()
+            items.forEachIndexed { index, item ->
+                val itemView = vistasOpciones.getOrNull(index) ?: return@forEachIndexed
+                val card = itemView.findViewById<com.google.android.material.card.MaterialCardView>(R.id.cardOpcion)
+                val text = itemView.findViewById<TextView>(R.id.txtNombreOpcion)
+                val radio = itemView.findViewById<ImageView>(R.id.imgRadioOpcion)
+
+                val esSeleccionado = (item.id == idSeleccionadoTemp)
+                if (esSeleccionado) {
+                    card.setCardBackgroundColor(Color.parseColor("#FFFDF0"))
+                    card.strokeColor = Color.parseColor("#F4B41F")
+                    card.strokeWidth = strokeWidthPx
+                    text.setTextColor(if (item.id == -99) Color.parseColor("#DC2626") else Color.parseColor("#1E293B"))
+                    text.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    radio.setImageResource(R.drawable.ic_radio_selected)
                 } else {
-                    itemBinding.txtNombreCocineraItem.setTextColor(android.graphics.Color.parseColor("#1E293B"))
-                }
-
-                itemBinding.root.setOnClickListener {
-                    dialog.dismiss()
-                    val mapaServicio = asignacionesPorServicio.getOrPut(servicioActual) { mutableMapOf<String, ManipuladorasManager.Manipuladora>() }
-                    if (cocineraActual != null && position == cocinerasActivas.size) {
-                        mapaServicio.remove(componente)
-                    } else {
-                        val elegida = cocinerasActivas[position]
-                        mapaServicio[componente] = elegida
-                    }
-                    actualizarVistaServicio()
+                    card.setCardBackgroundColor(Color.parseColor("#FFFFFF"))
+                    card.strokeWidth = 0
+                    text.setTextColor(if (item.id == -99) Color.parseColor("#DC2626") else Color.parseColor("#1E293B"))
+                    text.typeface = android.graphics.Typeface.DEFAULT
+                    radio.setImageResource(R.drawable.ic_radio_unselected)
                 }
             }
-
-            override fun getItemCount() = items.size
         }
 
-        dialogBinding.recyclerCocinerasDialog.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
-        dialogBinding.recyclerCocinerasDialog.adapter = adapter
+        items.forEach { item ->
+            val itemView = LayoutInflater.from(this).inflate(R.layout.item_dialog_manipuladora, contenedorOpciones, false)
+            val text = itemView.findViewById<TextView>(R.id.txtNombreOpcion)
+            val card = itemView.findViewById<com.google.android.material.card.MaterialCardView>(R.id.cardOpcion)
 
-        dialogBinding.btnCancelarCocinera.setOnClickListener {
+            text.text = item.nombre
+            card.setOnClickListener {
+                idSeleccionadoTemp = item.id
+                refrescarVistas()
+            }
+
+            vistasOpciones.add(itemView)
+            contenedorOpciones.addView(itemView)
+        }
+
+        refrescarVistas()
+
+        btnAceptar.setOnClickListener {
+            val elegido = items.firstOrNull { it.id == idSeleccionadoTemp }
+            if (elegido != null) {
+                val mapaServicio = asignacionesPorServicio.getOrPut(servicioActual) { mutableMapOf<String, ManipuladorasManager.Manipuladora>() }
+                if (elegido.id == -99 || elegido.manipuladora == null) {
+                    mapaServicio.remove(componente)
+                } else {
+                    mapaServicio[componente] = elegido.manipuladora
+                }
+                actualizarVistaServicio()
+            }
+            dialog.dismiss()
+        }
+
+        btnCancelar.setOnClickListener {
             dialog.dismiss()
         }
 
