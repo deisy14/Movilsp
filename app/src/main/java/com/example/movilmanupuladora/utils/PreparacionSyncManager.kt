@@ -61,20 +61,34 @@ object PreparacionSyncManager {
     @Volatile
     private var ultimaSyncBackendMs: Long = 0L
 
+    @Volatile
+    private var ultimoUidSync: Int = -1
+
+    @Volatile
+    private var ultimaSyncMenusMs: Long = 0L
+
     suspend fun sincronizarDesdeBackend(context: Context, forzar: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         try {
+            val uidActual = SessionManager(context).getUserId()
             val ahora = System.currentTimeMillis()
-            if (!forzar && (ahora - ultimaSyncBackendMs) < 30_000L) {
+            if (!forzar && uidActual == ultimoUidSync && (ahora - ultimaSyncBackendMs) < 30_000L) {
                 return@withContext true
             }
+            ultimoUidSync = uidActual
             SessionManager.getToken(context)
+            val debeSincronizarMenus = forzar || (ahora - ultimaSyncMenusMs) > 60_000L
             val resp = coroutineScope {
                 val turnosDef = async { RetrofitClient.apiService.obtenerTurnos() }
                 val manipDef = async { runCatching { ManipuladorasManager.cargarDesdeBackend() } }
-                val menusFechaDef = async { runCatching { sincronizarMenusPorFechaDesdeBackend(context) } }
+                val menusFechaDef = if (debeSincronizarMenus) {
+                    async {
+                        runCatching { sincronizarMenusPorFechaDesdeBackend(context) }
+                        ultimaSyncMenusMs = System.currentTimeMillis()
+                    }
+                } else null
                 val r = turnosDef.await()
                 manipDef.await()
-                menusFechaDef.await()
+                menusFechaDef?.await()
                 r
             }
             ultimaSyncBackendMs = System.currentTimeMillis()
@@ -95,14 +109,14 @@ object PreparacionSyncManager {
 
             var platoEncontrado = false
 
-            // 1. Platos seleccionados por servicio (Desayuno, Almuerzo, Merienda) filtrados por sede
+            // 1. Platos seleccionados por servicio (Desayuno, Almuerzo, Merienda)
             val turnosPlatos = turnos
                 .filter { t ->
                     if (t.obtenerNombreReal()?.startsWith(PREFIX_PLATO) != true) return@filter false
                     if (idSedeActual <= 0) return@filter true
                     val obsSede = Regex("\\[SEDE:(\\d+)\\]").find(t.observaciones.orEmpty())
                         ?.groupValues?.getOrNull(1)?.toIntOrNull()
-                    obsSede == idSedeActual
+                    obsSede == null || obsSede == idSedeActual
                 }
                 .sortedBy { it.obtenerIdReal() ?: 0 }
             for (t in turnosPlatos) {
@@ -290,9 +304,8 @@ object PreparacionSyncManager {
 
                     val obsFechaGeneral = (if (obsParts.size > 6 && obsParts[6].isNotBlank()) obsParts[6].trim() else "")
                         .ifBlank { t.fecha?.take(10).orEmpty() }
-                    if (obsFechaGeneral != fechaHoySync) {
-                        if (obsFechaGeneral.isNotBlank()) {
-                            val obsJornadaHist = if (obsParts.size > 5 && obsParts[5].isNotBlank()) obsParts[5].trim() else ""
+                    if (obsFechaGeneral.isNotBlank() && obsFechaGeneral != fechaHoySync) {
+                        val obsJornadaHist = if (obsParts.size > 5 && obsParts[5].isNotBlank()) obsParts[5].trim() else ""
                             val sKeyHist = if (servTurno.isNotBlank()) servTurno else when {
                                 obsJornadaHist.contains("almuerzo", ignoreCase = true) -> "Almuerzo"
                                 obsJornadaHist.contains("merienda", ignoreCase = true) -> "Merienda"
@@ -302,7 +315,6 @@ object PreparacionSyncManager {
                                 .putString("asig_${obsFechaGeneral}_${sKeyHist}_$comp", obsNombre.ifBlank { "Manipuladora" })
                                 .putInt("asig_uid_${obsFechaGeneral}_${sKeyHist}_$comp", uid)
                                 .apply()
-                        }
                         continue
                     }
 
@@ -625,8 +637,9 @@ object PreparacionSyncManager {
                         }
                     }
 
-                    // 2. Guardar o actualizar asignación de cada miembro EN PARALELO
-                    for (a in asignaciones) {
+                    // 2. Limpiar turnos anteriores de este servicio que ya no correspondan y guardar los nuevos EN PARALELO
+                    val tagsDeseados = mutableSetOf<String>()
+                    val asignacionesConUid = asignaciones.map { a ->
                         val uidFinal = if (a.idUsuario > 0) a.idUsuario else {
                             val m = ManipuladorasManager.obtenerManipuladoras().firstOrNull {
                                 it.correo.equals(a.correo, true) || it.nombre.equals(a.nombre, true)
@@ -640,51 +653,52 @@ object PreparacionSyncManager {
                                 else -> 20 + asignaciones.indexOf(a)
                             }
                         }
+                        uidFinal to a
+                    }
 
-                        val prefixExact = "$PREFIX_COMP$uidFinal:$servLimpio:"
-                        val prefixLegacy = "$PREFIX_COMP$uidFinal:"
-                        val existentesComp = todosTurnos.filter {
-                            val nom = it.obtenerNombreReal().orEmpty()
-                            nom.startsWith(prefixExact) || (nom.startsWith(prefixLegacy) && !nom.contains("Desayuno") && !nom.contains("Almuerzo") && !nom.contains("Merienda"))
+                    // Eliminar turnos de este servicio que ya no están en la nueva lista
+                    val turnosServicioExistentes = todosTurnos.filter { t ->
+                        val nom = t.obtenerNombreReal().orEmpty()
+                        nom.startsWith(PREFIX_COMP) && nom.contains(":$servLimpio:")
+                    }
+                    val existentesPorTag = mutableMapOf<String, MutableList<Turno>>()
+                    for (ex in turnosServicioExistentes) {
+                        val nom = ex.obtenerNombreReal().orEmpty()
+                        existentesPorTag.getOrPut(nom) { mutableListOf() }.add(ex)
+                    }
+
+                    for ((uidFinal, a) in asignacionesConUid) {
+                        if (a.componente.isNullOrBlank()) continue
+                        val estadoCode = when {
+                            a.estado.contains("proceso", ignoreCase = true) -> "1"
+                            a.estado.contains("final", ignoreCase = true) -> "2"
+                            else -> "0"
                         }
+                        val prefixBase = "$PREFIX_COMP$uidFinal:$servLimpio:$estadoCode:"
+                        val maxCompLen = (50 - prefixBase.length).coerceAtLeast(10)
+                        val compLimpio = a.componente.trim().take(maxCompLen)
+                        val tagComp = "$prefixBase$compLimpio"
+                        tagsDeseados.add(tagComp)
 
-                        if (a.componente.isNullOrBlank()) {
-                            for (ex in existentesComp) {
-                                val idC = ex.obtenerIdReal() ?: continue
-                                launch { runCatching { RetrofitClient.apiService.eliminarTurno(idC) } }
-                            }
-                        } else {
-                            val estadoCode = when {
-                                a.estado.contains("proceso", ignoreCase = true) -> "1"
-                                a.estado.contains("final", ignoreCase = true) -> "2"
-                                else -> "0"
-                            }
-                            val compLimpio = a.componente.trim().take(34)
-                            val tagComp = "$PREFIX_COMP$uidFinal:$servLimpio:$estadoCode:$compLimpio"
+                        if (existentesPorTag[tagComp].isNullOrEmpty()) {
                             val obs = "${a.correo.trim()}#${a.nombre.trim()}#${a.componente.trim()}#$uidFinal#$estadoCode#$servLimpio#$fechaHoyObs"
-
-                            if (existentesComp.isNotEmpty()) {
-                                for (ex in existentesComp) {
-                                    val idC = ex.obtenerIdReal() ?: continue
-                                    launch {
-                                        val patchRes = runCatching {
-                                            RetrofitClient.apiService.patchTurno(idC, mapOf("nombre_turno" to tagComp, "observaciones" to obs))
-                                        }.getOrNull()
-                                        if (patchRes == null || !patchRes.isSuccessful) {
-                                            runCatching { RetrofitClient.apiService.patchTurno(idC, mapOf("nombre_turno" to tagComp)) }
-                                        }
-                                    }
-                                }
-                            } else {
-                                launch {
-                                    val postRes = runCatching {
-                                        RetrofitClient.apiService.crearTurno(Turno(nombreTurno = tagComp, horaInicio = "06:00:00", horaFin = "14:00:00", observaciones = obs))
-                                    }.getOrNull()
-                                    if (postRes == null || !postRes.isSuccessful) {
-                                        runCatching { RetrofitClient.apiService.crearTurno(Turno(nombreTurno = tagComp, horaInicio = "06:00:00", horaFin = "14:00:00")) }
-                                    }
+                            launch {
+                                val postRes = runCatching {
+                                    RetrofitClient.apiService.crearTurno(Turno(nombreTurno = tagComp, horaInicio = "06:00:00", horaFin = "14:00:00", observaciones = obs))
+                                }.getOrNull()
+                                if (postRes == null || !postRes.isSuccessful) {
+                                    runCatching { RetrofitClient.apiService.crearTurno(Turno(nombreTurno = tagComp, horaInicio = "06:00:00", horaFin = "14:00:00")) }
                                 }
                             }
+                        }
+                    }
+
+                    // Borrar turnos sobrantes o duplicados de este servicio
+                    for ((nom, listaEx) in existentesPorTag) {
+                        val aBorrar = if (tagsDeseados.contains(nom)) listaEx.drop(1) else listaEx
+                        for (ex in aBorrar) {
+                            val idC = ex.obtenerIdReal() ?: continue
+                            launch { runCatching { RetrofitClient.apiService.eliminarTurno(idC) } }
                         }
                     }
                 }
@@ -1501,7 +1515,14 @@ object PreparacionSyncManager {
                 }
             }
         }
-        return resultado
+        return resultado.sortedBy {
+            when {
+                it.servicio.equals("Desayuno", ignoreCase = true) -> 0
+                it.servicio.equals("Almuerzo", ignoreCase = true) -> 1
+                it.servicio.equals("Merienda", ignoreCase = true) -> 2
+                else -> 3
+            }
+        }
     }
 
     /**
