@@ -83,8 +83,11 @@ class AsignadasActivity : AppCompatActivity() {
         if (sinTarjetasPrevias) {
             binding.layoutCargandoAsignadas.visibility = View.VISIBLE
             binding.tvSinComponentesPendientes.visibility = View.GONE
+            binding.cardHistorialPreparaciones.visibility = View.GONE
+            binding.tvCargandoHistorial.visibility = View.GONE
+        } else {
+            binding.tvCargandoHistorial.visibility = View.VISIBLE
         }
-        binding.tvCargandoHistorial.visibility = View.VISIBLE
         binding.tvSinHistorial.visibility = View.GONE
         lifecycleScope.launch {
             try {
@@ -99,6 +102,7 @@ class AsignadasActivity : AppCompatActivity() {
             } catch (_: Exception) {
             } finally {
                 binding.layoutCargandoAsignadas.visibility = View.GONE
+                binding.cardHistorialPreparaciones.visibility = View.VISIBLE
                 binding.tvCargandoHistorial.visibility = View.GONE
                 configurarEncabezadoYPlato()
             }
