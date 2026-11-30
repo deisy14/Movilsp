@@ -343,7 +343,10 @@ class AsignarComponentesActivity : AppCompatActivity() {
         cargarPreparacionPasoAPaso(platoNombre)
 
         // 4. Componentes
+        val compCache = sessionManager.getPlatoComponentesCache(this, platoNombre)
+            ?.split(",")?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()
         val componentes = MenuPaeCatalog.obtenerComponentesPorNombre(platoNombre)
+            .ifEmpty { compCache }
         binding.txtTituloComponentes.text = "Componentes del ${servicioActual.lowercase()}"
 
         renderizarComponentes(componentes, porciones)
@@ -659,13 +662,31 @@ class AsignarComponentesActivity : AppCompatActivity() {
 
         for (serv in listOf("Desayuno", "Almuerzo", "Merienda")) {
             val platoNombre = sessionManager.getPlatoDiaServicio(this, fechaSeleccionada, serv) ?: continue
-            val componentes = MenuPaeCatalog.obtenerComponentesPorNombre(platoNombre)
+            val compCache = sessionManager.getPlatoComponentesCache(this, platoNombre)
+                ?.split(",")?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()
+            val componentes = MenuPaeCatalog.obtenerComponentesPorNombre(platoNombre).ifEmpty { compCache }
             val mapa = asignacionesPorServicio.getOrPut(serv) { mutableMapOf<String, ManipuladorasManager.Manipuladora>() }
 
             for (comp in componentes) {
-                val guardado = prefs.getString("asig_${fechaSeleccionada}_${serv}_$comp", null)
-                val uidGuardado = prefs.getInt("asig_uid_${fechaSeleccionada}_${serv}_$comp", -1)
-                val correoGuardado = prefs.getString("asig_correo_${fechaSeleccionada}_${serv}_$comp", null)
+                val prefKey = "asig_${fechaSeleccionada}_${serv}_"
+                var guardado = prefs.getString("$prefKey$comp", null)
+                var uidGuardado = prefs.getInt("asig_uid_${fechaSeleccionada}_${serv}_$comp", -1)
+                var correoGuardado = prefs.getString("asig_correo_${fechaSeleccionada}_${serv}_$comp", null)
+
+                if (guardado.isNullOrBlank() && uidGuardado <= 0 && correoGuardado.isNullOrBlank()) {
+                    // Respaldo si el backend truncó el nombre del componente a 50 caracteres en Turno.nombre_turno
+                    val claveCoincidente = prefs.all.keys.firstOrNull { k ->
+                        if (!k.startsWith(prefKey)) return@firstOrNull false
+                        val compGuardado = k.removePrefix(prefKey)
+                        comp.startsWith(compGuardado, ignoreCase = true) || compGuardado.startsWith(comp, ignoreCase = true)
+                    }
+                    if (claveCoincidente != null) {
+                        val compReal = claveCoincidente.removePrefix(prefKey)
+                        guardado = prefs.getString(claveCoincidente, null)
+                        uidGuardado = prefs.getInt("asig_uid_${fechaSeleccionada}_${serv}_$compReal", -1)
+                        correoGuardado = prefs.getString("asig_correo_${fechaSeleccionada}_${serv}_$compReal", null)
+                    }
+                }
 
                 if (!guardado.isNullOrBlank() || uidGuardado > 0 || !correoGuardado.isNullOrBlank()) {
                     val c = cocineras.firstOrNull {

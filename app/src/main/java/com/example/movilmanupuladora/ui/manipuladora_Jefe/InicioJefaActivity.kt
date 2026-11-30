@@ -738,38 +738,47 @@ class InicioJefaActivity : AppCompatActivity() {
         var primariaDia = 0
         var secundariaDia = 0
 
+        var mananaDia = 0
+        var tardeDia = 0
+
         if (!esFinDeSemana) {
-            val regsFecha = asistenciasBackend.filter { it.fecha.trim().startsWith(fechaSel) }
+            val mananaLocal = AsistenciaManager.obtenerPrimariaFechaJornada(this, fechaSel, "MANANA") +
+                AsistenciaManager.obtenerSecundariaFechaJornada(this, fechaSel, "MANANA")
+            val tardeLocal = AsistenciaManager.obtenerPrimariaFechaJornada(this, fechaSel, "TARDE") +
+                AsistenciaManager.obtenerSecundariaFechaJornada(this, fechaSel, "TARDE")
+
+            val userIdActual = sessionManager.getUserId()
+            val regsFecha = asistenciasBackend.filter {
+                it.fecha.trim().startsWith(fechaSel) &&
+                    (userIdActual <= 0 || (it.idUsuarioManipuladora ?: it.usuarioManipuladora) == userIdActual)
+            }
             if (regsFecha.isNotEmpty()) {
-                val regPrimaria = regsFecha.filter { it.obtenerIdGradoReal() == 16 }.maxByOrNull { it.obtenerIdReal() ?: 0 }
-                val regSecundaria = regsFecha.filter { it.obtenerIdGradoReal() == 19 }.maxByOrNull { it.obtenerIdReal() ?: 0 }
-                if (regPrimaria != null || regSecundaria != null) {
-                    primariaDia = regPrimaria?.ninosPresentes ?: 0
-                    secundariaDia = regSecundaria?.ninosPresentes ?: 0
+                val porGrado = regsFecha
+                    .groupBy { it.obtenerIdGradoReal() }
+                    .mapValues { (_, items) -> items.maxByOrNull { it.obtenerIdReal() ?: 0 }!! }
+                val totalBackend = porGrado.values.sumOf { it.ninosPresentes }
+                if (mananaLocal > 0 || tardeLocal > 0) {
+                    mananaDia = mananaLocal
+                    tardeDia = tardeLocal
                 } else {
-                    val tot = regsFecha.sumOf { it.ninosPresentes }
-                    primariaDia = (tot * 0.6).toInt()
-                    secundariaDia = tot - primariaDia
+                    mananaDia = totalBackend
+                    tardeDia = 0
                 }
             } else {
-                val detalle = AsistenciaManager.obtenerDetalleGradosFecha(this, fechaSel)
-                if (detalle.isNotEmpty()) {
-                    primariaDia = listOf("jar", "p1", "p2", "p3", "p4", "p5")
-                        .sumOf { detalle[it]?.toIntOrNull() ?: 0 }
-                    secundariaDia = listOf("s6", "s7", "s8", "s9", "s10", "s11")
-                        .sumOf { detalle[it]?.toIntOrNull() ?: 0 }
-                } else if (fechaSel == fechaHoy && AsistenciaManager.esAsistenciaDeHoy(this)) {
-                    primariaDia = AsistenciaManager.obtenerPrimaria(this)
-                    secundariaDia = AsistenciaManager.obtenerSecundaria(this)
+                mananaDia = mananaLocal
+                tardeDia = tardeLocal
+                if (mananaDia == 0 && tardeDia == 0 && fechaSel == fechaHoy && AsistenciaManager.esAsistenciaDeHoy(this)) {
+                    mananaDia = AsistenciaManager.obtenerManana(this)
+                    tardeDia = AsistenciaManager.obtenerTarde(this)
                 }
             }
         }
 
-        val totalAsistenciaDia = primariaDia + secundariaDia
+        val totalAsistenciaDia = mananaDia + tardeDia
         val cuposTotales = SedeContratoManager.obtenerCuposSede(this)
 
-        binding.txtRacionesTotales.text = primariaDia.toString()
-        binding.txtMenusActivos.text = secundariaDia.toString()
+        binding.txtRacionesTotales.text = mananaDia.toString()
+        binding.txtMenusActivos.text = tardeDia.toString()
         binding.txtCantManipuladoras.text = cuposTotales.toString()
 
         if (cuposTotales > 0 && totalAsistenciaDia > cuposTotales) {
@@ -809,26 +818,26 @@ class InicioJefaActivity : AppCompatActivity() {
                 // 1. Sincronizar en tiempo real desde Turnos
                 com.example.movilmanupuladora.utils.PreparacionSyncManager.sincronizarDesdeBackend(this@InicioJefaActivity)
 
-                // 2. Consultar asistencia diaria del backend (por fecha seleccionada y hoy)
+                // 2. Consultar asistencia diaria del backend (filtrada por usuario actual)
                 val asistenciasRes = RetrofitClient.apiService.obtenerAsistenciaDiaria()
                 if (asistenciasRes.isSuccessful && asistenciasRes.body() != null) {
-                    val lista = asistenciasRes.body()!!
+                    val userIdActual = sessionManager.getUserId()
+                    val lista = asistenciasRes.body()!!.filter {
+                        userIdActual <= 0 || (it.idUsuarioManipuladora ?: it.usuarioManipuladora) == userIdActual
+                    }
                     asistenciasBackend = lista
                     val asistenciasHoy = lista.filter { it.fecha.trim().startsWith(fechaHoy) }
 
                     if (asistenciasHoy.isNotEmpty()) {
-                        val regPrimaria = asistenciasHoy.filter { it.obtenerIdGradoReal() == 16 }.maxByOrNull { it.obtenerIdReal() ?: 0 }
-                        val regSecundaria = asistenciasHoy.filter { it.obtenerIdGradoReal() == 19 }.maxByOrNull { it.obtenerIdReal() ?: 0 }
-
-                        var p = regPrimaria?.ninosPresentes ?: 0
-                        var s = regSecundaria?.ninosPresentes ?: 0
-
-                        if (regPrimaria == null && regSecundaria == null) {
-                            val tot = asistenciasHoy.sumOf { it.ninosPresentes }
-                            p = (tot * 0.6).toInt()
-                            s = tot - p
+                        val porGrado = asistenciasHoy
+                            .groupBy { it.obtenerIdGradoReal() }
+                            .mapValues { (_, items) -> items.maxByOrNull { it.obtenerIdReal() ?: 0 }!! }
+                        val idsSecundaria = setOf(11, 21, 22, 23, 24, 25)
+                        var p = 0
+                        var s = 0
+                        for ((gid, reg) in porGrado) {
+                            if (gid in idsSecundaria) s += reg.ninosPresentes else p += reg.ninosPresentes
                         }
-
                         val total = p + s
                         if (total > 0) {
                             AsistenciaManager.guardarPrimaria(this@InicioJefaActivity, p)

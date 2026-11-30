@@ -916,7 +916,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:gravity="center"
-                                    android:text="Primaria"
+                                    android:text="Mañana"
                                     android:textColor="#64748B"
                                     android:textSize="10sp" />
 
@@ -964,7 +964,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:gravity="center"
-                                    android:text="Secundaria"
+                                    android:text="Tarde"
                                     android:textColor="#64748B"
                                     android:textSize="10sp" />
 

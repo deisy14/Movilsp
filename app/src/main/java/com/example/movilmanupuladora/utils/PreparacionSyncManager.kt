@@ -102,7 +102,7 @@ object PreparacionSyncManager {
                     if (idSedeActual <= 0) return@filter true
                     val obsSede = Regex("\\[SEDE:(\\d+)\\]").find(t.observaciones.orEmpty())
                         ?.groupValues?.getOrNull(1)?.toIntOrNull()
-                    obsSede == idSedeActual
+                    obsSede == null || obsSede == idSedeActual
                 }
                 .sortedBy { it.obtenerIdReal() ?: 0 }
             for (t in turnosPlatos) {
@@ -290,19 +290,17 @@ object PreparacionSyncManager {
 
                     val obsFechaGeneral = (if (obsParts.size > 6 && obsParts[6].isNotBlank()) obsParts[6].trim() else "")
                         .ifBlank { t.fecha?.take(10).orEmpty() }
-                    if (obsFechaGeneral != fechaHoySync) {
-                        if (obsFechaGeneral.isNotBlank()) {
-                            val obsJornadaHist = if (obsParts.size > 5 && obsParts[5].isNotBlank()) obsParts[5].trim() else ""
-                            val sKeyHist = if (servTurno.isNotBlank()) servTurno else when {
-                                obsJornadaHist.contains("almuerzo", ignoreCase = true) -> "Almuerzo"
-                                obsJornadaHist.contains("merienda", ignoreCase = true) -> "Merienda"
-                                else -> "Desayuno"
-                            }
-                            asigPrefsSync.edit()
-                                .putString("asig_${obsFechaGeneral}_${sKeyHist}_$comp", obsNombre.ifBlank { "Manipuladora" })
-                                .putInt("asig_uid_${obsFechaGeneral}_${sKeyHist}_$comp", uid)
-                                .apply()
+                    if (obsFechaGeneral.isNotBlank() && obsFechaGeneral != fechaHoySync) {
+                        val obsJornadaHist = if (obsParts.size > 5 && obsParts[5].isNotBlank()) obsParts[5].trim() else ""
+                        val sKeyHist = if (servTurno.isNotBlank()) servTurno else when {
+                            obsJornadaHist.contains("almuerzo", ignoreCase = true) -> "Almuerzo"
+                            obsJornadaHist.contains("merienda", ignoreCase = true) -> "Merienda"
+                            else -> "Desayuno"
                         }
+                        asigPrefsSync.edit()
+                            .putString("asig_${obsFechaGeneral}_${sKeyHist}_$comp", obsNombre.ifBlank { "Manipuladora" })
+                            .putInt("asig_uid_${obsFechaGeneral}_${sKeyHist}_$comp", uid)
+                            .apply()
                         continue
                     }
 
@@ -591,7 +589,7 @@ object PreparacionSyncManager {
                     jornada.contains("merienda", ignoreCase = true) -> "Merienda"
                     else -> "Desayuno"
                 }
-                val tagPlato = "$PREFIX_PLATO${nombreMenu.trim().take(30)}#$servLimpio#${idPlato ?: -1}"
+                val tagPlato = "$PREFIX_PLATO${nombreMenu.trim().take(28)}#$servLimpio#${idPlato ?: -1}".take(50)
                 val turnosPlatos = todosTurnos.filter { it.obtenerNombreReal()?.startsWith(PREFIX_PLATO) == true }
                 val existentePlato = turnosPlatos.filter {
                     val raw = it.obtenerNombreReal()!!.removePrefix(PREFIX_PLATO).split("#")
@@ -609,17 +607,12 @@ object PreparacionSyncManager {
                     launch {
                         if (idP != null) {
                             runCatching {
-                                val patchMap = if (obsSedeTag.isNotEmpty()) {
-                                    mapOf("nombre_turno" to tagPlato, "observaciones" to obsSedeTag)
-                                } else {
-                                    mapOf("nombre_turno" to tagPlato)
-                                }
-                                RetrofitClient.apiService.patchTurno(idP, patchMap)
+                                RetrofitClient.apiService.patchTurno(idP, mapOf("nombre_turno" to tagPlato))
                             }
                         } else {
                             runCatching {
                                 RetrofitClient.apiService.crearTurno(
-                                    Turno(nombreTurno = tagPlato, horaInicio = "06:00:00", horaFin = "14:00:00", observaciones = obsSedeTag.ifEmpty { null })
+                                    Turno(nombreTurno = tagPlato, horaInicio = "06:00:00", horaFin = "14:00:00")
                                 )
                             }
                         }
@@ -659,29 +652,26 @@ object PreparacionSyncManager {
                                 a.estado.contains("final", ignoreCase = true) -> "2"
                                 else -> "0"
                             }
-                            val compLimpio = a.componente.trim().take(34)
-                            val tagComp = "$PREFIX_COMP$uidFinal:$servLimpio:$estadoCode:$compLimpio"
-                            val obs = "${a.correo.trim()}#${a.nombre.trim()}#${a.componente.trim()}#$uidFinal#$estadoCode#$servLimpio#$fechaHoyObs"
+                            val prefixComp = "$PREFIX_COMP$uidFinal:$servLimpio:$estadoCode:"
+                            val maxCompLen = (50 - prefixComp.length).coerceAtLeast(1)
+                            val compLimpio = a.componente.trim().take(maxCompLen)
+                            val tagComp = (prefixComp + compLimpio).take(50)
 
                             if (existentesComp.isNotEmpty()) {
                                 for (ex in existentesComp) {
                                     val idC = ex.obtenerIdReal() ?: continue
                                     launch {
-                                        val patchRes = runCatching {
-                                            RetrofitClient.apiService.patchTurno(idC, mapOf("nombre_turno" to tagComp, "observaciones" to obs))
-                                        }.getOrNull()
-                                        if (patchRes == null || !patchRes.isSuccessful) {
-                                            runCatching { RetrofitClient.apiService.patchTurno(idC, mapOf("nombre_turno" to tagComp)) }
+                                        runCatching {
+                                            RetrofitClient.apiService.patchTurno(idC, mapOf("nombre_turno" to tagComp))
                                         }
                                     }
                                 }
                             } else {
                                 launch {
-                                    val postRes = runCatching {
-                                        RetrofitClient.apiService.crearTurno(Turno(nombreTurno = tagComp, horaInicio = "06:00:00", horaFin = "14:00:00", observaciones = obs))
-                                    }.getOrNull()
-                                    if (postRes == null || !postRes.isSuccessful) {
-                                        runCatching { RetrofitClient.apiService.crearTurno(Turno(nombreTurno = tagComp, horaInicio = "06:00:00", horaFin = "14:00:00")) }
+                                    runCatching {
+                                        RetrofitClient.apiService.crearTurno(
+                                            Turno(nombreTurno = tagComp, horaInicio = "06:00:00", horaFin = "14:00:00")
+                                        )
                                     }
                                 }
                             }
