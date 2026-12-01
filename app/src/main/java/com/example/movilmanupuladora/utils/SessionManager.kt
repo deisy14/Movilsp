@@ -163,11 +163,33 @@ class SessionManager(context: Context) {
 
     // Limpia completamente la sesión.
     fun clearSession() {
+
+        // Obtener los identificadores antes de borrar la sesión.
+        val institucionId = getInstitucionId()
+        val sedeId = getSedeId()
+        val usuarioId = getUserId()
+
+        // Limpiar la asistencia de este usuario y esta sede.
+        appContext.getSharedPreferences(
+            "asistencia_prefs_${institucionId}_${sedeId}_${usuarioId}",
+            Context.MODE_PRIVATE
+        ).edit().clear().apply()
+
+        // Limpiar los datos de sesión.
         prefs.edit().clear().apply()
-        appContext.getSharedPreferences("TURNO_PAE", Context.MODE_PRIVATE).edit().clear().apply()
-        appContext.getSharedPreferences("ManipuladoraJefe", Context.MODE_PRIVATE).edit().clear().apply()
-        appContext.getSharedPreferences("ASIGNACIONES_PAE", Context.MODE_PRIVATE).edit().clear().apply()
-        appContext.getSharedPreferences("ASISTENCIA_PAE", Context.MODE_PRIVATE).edit().clear().apply()
+        appContext.getSharedPreferences("TURNO_PAE", Context.MODE_PRIVATE)
+            .edit().clear().apply()
+        appContext.getSharedPreferences("ManipuladoraJefe", Context.MODE_PRIVATE)
+            .edit().clear().apply()
+        appContext.getSharedPreferences("ASIGNACIONES_PAE", Context.MODE_PRIVATE)
+            .edit().clear().apply()
+        appContext.getSharedPreferences("ASISTENCIA_PAE", Context.MODE_PRIVATE)
+            .edit().clear().apply()
+
+        // Limpiar el almacenamiento antiguo.
+        appContext.getSharedPreferences("asistencia_prefs", Context.MODE_PRIVATE)
+            .edit().clear().apply()
+
         RetrofitClient.authToken = null
     }
 

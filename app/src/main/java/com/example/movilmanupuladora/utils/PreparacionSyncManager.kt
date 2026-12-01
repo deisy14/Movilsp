@@ -527,16 +527,9 @@ object PreparacionSyncManager {
 
             // 3. Asistencia de estudiantes compartida en tiempo real (SOLO de la fecha actual, sin arrastrar días anteriores)
             val fechaHoy = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-            val claveCleanAsist = "clean_asist_v1_$fechaHoy"
+            val claveCleanAsist = "clean_asist_v1_${fechaHoy}_${sessionMgr.getUserId()}"
             if (!asigPrefsSync.getBoolean(claveCleanAsist, false)) {
-                val asistPrefs = context.getSharedPreferences("asistencia_prefs", Context.MODE_PRIVATE)
-                asistPrefs.edit()
-                    .remove("asistencia_primaria")
-                    .remove("asistencia_secundaria")
-                    .remove("asistencia_manana")
-                    .remove("asistencia_tarde")
-                    .remove("fecha_asistencia")
-                    .apply()
+                AsistenciaManager.limpiarFecha(context, fechaHoy)
                 asigPrefsSync.edit().putBoolean(claveCleanAsist, true).apply()
             }
 
@@ -571,18 +564,16 @@ object PreparacionSyncManager {
                     }
                     val totHoy = primHoy + secHoy
                     if (totHoy > 0) {
-                        AsistenciaManager.guardarPrimaria(context, primHoy)
-                        AsistenciaManager.guardarSecundaria(context, secHoy)
-                        AsistenciaManager.guardarManana(context, totHoy)
+                        AsistenciaManager.sincronizarFechaDesdeBackend(
+                            context,
+                            fechaHoy,
+                            ultimosHoy.mapValues { it.value.ninosPresentes }
+                        )
                         Log.d(TAG, "Asistencia de hoy sincronizada desde /api/asistencia-diaria/ (sede=$idSedeActual): Prim=$primHoy, Sec=$secHoy")
                     } else {
-                        context.getSharedPreferences("asistencia_prefs", Context.MODE_PRIVATE).edit()
-                            .remove("asistencia_primaria")
-                            .remove("asistencia_secundaria")
-                            .remove("asistencia_manana")
-                            .remove("asistencia_tarde")
-                            .remove("fecha_asistencia")
-                            .apply()
+                        // El backend confirmó que hoy no hay asistencia para este usuario/sede.
+                        AsistenciaManager.limpiarFecha(context, fechaHoy)
+                        Log.d(TAG, "Asistencia de hoy sincronizada en cero (sede=$idSedeActual)")
                     }
                 }
             } catch (_: Exception) { }

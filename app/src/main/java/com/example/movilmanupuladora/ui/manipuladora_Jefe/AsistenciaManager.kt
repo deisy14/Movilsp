@@ -1,6 +1,8 @@
 package com.example.movilmanupuladora.ui.manipuladora_Jefe
 
 import android.content.Context
+import android.content.SharedPreferences
+import com.example.movilmanupuladora.utils.SessionManager
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -8,6 +10,19 @@ import java.util.Locale
 object AsistenciaManager {
 
     private const val PREFS_NAME = "asistencia_prefs"
+
+    private fun getPrefs(context: Context): SharedPreferences {
+        val sm = SessionManager(context)
+        val instId = sm.getInstitucionId()
+        val sedeId = sm.getSedeId()
+        val userId = sm.getUserId()
+        val nombre = if (userId > 0) {
+            "asistencia_prefs_${instId}_${sedeId}_${userId}"
+        } else {
+            PREFS_NAME
+        }
+        return context.getSharedPreferences(nombre, Context.MODE_PRIVATE)
+    }
     private const val KEY_MANANA = "asistencia_manana"
     private const val KEY_TARDE = "asistencia_tarde"
     private const val KEY_PRIMARIA = "asistencia_primaria"
@@ -39,7 +54,7 @@ object AsistenciaManager {
     // =========================================================
 
     fun guardarDetalleGradosFecha(context: Context, fecha: String, detalle: Map<String, String>) {
-        val editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        val editor = getPrefs(context).edit()
         val prefix = "asist_${fecha}_"
         editor.putString(KEY_FECHA_DETALLE, fecha)
         editor.putString(prefix + KEY_JAR, detalle["jar"].orEmpty())
@@ -65,7 +80,7 @@ object AsistenciaManager {
         detalle: Map<String, String>
     ) {
         val j = jornada.uppercase(Locale.getDefault())
-        val editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        val editor = getPrefs(context).edit()
         val prefix = "asist_${fecha}_${j}_"
         val claves = listOf("jar", "p1", "p2", "p3", "p4", "p5", "s6", "s7", "s8", "s9", "s10", "s11")
         for (c in claves) {
@@ -91,7 +106,7 @@ object AsistenciaManager {
         jornada: String
     ): Map<String, String> {
         val j = jornada.uppercase(Locale.getDefault())
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getPrefs(context)
         val prefix = "asist_${fecha}_${j}_"
         val claves = listOf("jar", "p1", "p2", "p3", "p4", "p5", "s6", "s7", "s8", "s9", "s10", "s11")
         val mapa = claves.associateWith { c -> prefs.getString(prefix + c, "") ?: "" }
@@ -115,7 +130,7 @@ object AsistenciaManager {
     }
 
     fun obtenerDetalleGradosFecha(context: Context, fecha: String): Map<String, String> {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getPrefs(context)
         val prefix = "asist_${fecha}_"
 
         val jar = prefs.getString(prefix + KEY_JAR, "") ?: ""
@@ -166,7 +181,7 @@ object AsistenciaManager {
     }
 
     fun obtenerTotalFecha(context: Context, fecha: String): Int {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getPrefs(context)
         val p = prefs.getInt("asist_${fecha}_primaria", -1)
         val s = prefs.getInt("asist_${fecha}_secundaria", -1)
         if (p >= 0 || s >= 0) {
@@ -178,7 +193,7 @@ object AsistenciaManager {
     }
 
     fun guardarTotalFecha(context: Context, fecha: String, primaria: Int, secundaria: Int) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        getPrefs(context)
             .edit()
             .putInt("asist_${fecha}_primaria", primaria)
             .putInt("asist_${fecha}_secundaria", secundaria)
@@ -193,7 +208,7 @@ object AsistenciaManager {
         secundaria: Int
     ) {
         val j = jornada.uppercase(Locale.getDefault())
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        getPrefs(context)
             .edit()
             .putInt("asist_${fecha}_${j}_primaria", primaria)
             .putInt("asist_${fecha}_${j}_secundaria", secundaria)
@@ -208,7 +223,7 @@ object AsistenciaManager {
 
     fun obtenerPrimariaFechaJornada(context: Context, fecha: String, jornada: String): Int {
         val j = jornada.uppercase(Locale.getDefault())
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getPrefs(context)
         val saved = prefs.getInt("asist_${fecha}_${j}_primaria", -1)
         if (saved >= 0) return saved
         val det = obtenerDetalleGradosFechaJornada(context, fecha, j)
@@ -224,7 +239,7 @@ object AsistenciaManager {
 
     fun obtenerSecundariaFechaJornada(context: Context, fecha: String, jornada: String): Int {
         val j = jornada.uppercase(Locale.getDefault())
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getPrefs(context)
         val saved = prefs.getInt("asist_${fecha}_${j}_secundaria", -1)
         if (saved >= 0) return saved
         val det = obtenerDetalleGradosFechaJornada(context, fecha, j)
@@ -239,7 +254,7 @@ object AsistenciaManager {
     }
 
     fun obtenerPrimariaFecha(context: Context, fecha: String): Int {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getPrefs(context)
         val saved = prefs.getInt("asist_${fecha}_primaria", -1)
         if (saved >= 0) return saved
         val det = obtenerDetalleGradosFecha(context, fecha)
@@ -248,7 +263,7 @@ object AsistenciaManager {
     }
 
     fun obtenerSecundariaFecha(context: Context, fecha: String): Int {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getPrefs(context)
         val saved = prefs.getInt("asist_${fecha}_secundaria", -1)
         if (saved >= 0) return saved
         val det = obtenerDetalleGradosFecha(context, fecha)
@@ -265,7 +280,7 @@ object AsistenciaManager {
     // =========================================================
 
     fun esAsistenciaDeHoy(context: Context): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getPrefs(context)
         val fechaGuardada = prefs.getString(KEY_FECHA_ASISTENCIA, null)
         return fechaGuardada != null && fechaGuardada == obtenerFechaHoy()
     }
@@ -275,7 +290,7 @@ object AsistenciaManager {
     // =========================================================
 
     fun guardarPrimaria(context: Context, cantidad: Int) {
-        val editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        val editor = getPrefs(context).edit()
         editor.putInt(KEY_PRIMARIA, cantidad)
         editor.putString(KEY_FECHA_ASISTENCIA, obtenerFechaHoy())
         editor.apply()
@@ -283,7 +298,7 @@ object AsistenciaManager {
 
     fun obtenerPrimaria(context: Context): Int {
         if (!esAsistenciaDeHoy(context)) return 0
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return getPrefs(context)
             .getInt(KEY_PRIMARIA, 0)
     }
 
@@ -292,7 +307,7 @@ object AsistenciaManager {
     // =========================================================
 
     fun guardarSecundaria(context: Context, cantidad: Int) {
-        val editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        val editor = getPrefs(context).edit()
         editor.putInt(KEY_SECUNDARIA, cantidad)
         editor.putString(KEY_FECHA_ASISTENCIA, obtenerFechaHoy())
         editor.apply()
@@ -300,7 +315,7 @@ object AsistenciaManager {
 
     fun obtenerSecundaria(context: Context): Int {
         if (!esAsistenciaDeHoy(context)) return 0
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return getPrefs(context)
             .getInt(KEY_SECUNDARIA, 0)
     }
 
@@ -309,14 +324,14 @@ object AsistenciaManager {
     // =========================================================
 
     fun guardarManana(context: Context, cantidad: Int) {
-        val editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        val editor = getPrefs(context).edit()
         editor.putInt(KEY_MANANA, cantidad)
         editor.putString(KEY_FECHA_ASISTENCIA, obtenerFechaHoy())
         editor.apply()
     }
 
     fun guardarTarde(context: Context, cantidad: Int) {
-        val editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        val editor = getPrefs(context).edit()
         editor.putInt(KEY_TARDE, cantidad)
         editor.putString(KEY_FECHA_ASISTENCIA, obtenerFechaHoy())
         editor.apply()
@@ -324,13 +339,13 @@ object AsistenciaManager {
 
     fun obtenerManana(context: Context): Int {
         if (!esAsistenciaDeHoy(context)) return 0
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return getPrefs(context)
             .getInt(KEY_MANANA, 0)
     }
 
     fun obtenerTarde(context: Context): Int {
         if (!esAsistenciaDeHoy(context)) return 0
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return getPrefs(context)
             .getInt(KEY_TARDE, 0)
     }
 
@@ -351,9 +366,81 @@ object AsistenciaManager {
     // =========================================================
 
     fun limpiarAsistencia(context: Context) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        getPrefs(context)
             .edit()
             .clear()
             .apply()
+    }
+
+    fun limpiarFecha(context: Context, fecha: String) {
+        val editor = getPrefs(context).edit()
+        val claves = listOf("jar", "p1", "p2", "p3", "p4", "p5", "s6", "s7", "s8", "s9", "s10", "s11")
+        for (c in claves) {
+            editor.remove("asist_${fecha}_$c")
+            editor.remove("asist_${fecha}_MANANA_$c")
+            editor.remove("asist_${fecha}_TARDE_$c")
+        }
+        editor.remove("asist_${fecha}_primaria")
+        editor.remove("asist_${fecha}_secundaria")
+        editor.remove("asist_${fecha}_total")
+        editor.remove("asist_${fecha}_MANANA_primaria")
+        editor.remove("asist_${fecha}_MANANA_secundaria")
+        editor.remove("asist_${fecha}_TARDE_primaria")
+        editor.remove("asist_${fecha}_TARDE_secundaria")
+        if (fecha == obtenerFechaHoy()) {
+            editor.remove(KEY_PRIMARIA)
+            editor.remove(KEY_SECUNDARIA)
+            editor.remove(KEY_MANANA)
+            editor.remove(KEY_TARDE)
+            editor.remove(KEY_FECHA_ASISTENCIA)
+        }
+        editor.apply()
+    }
+
+    fun sincronizarFechaDesdeBackend(context: Context, fecha: String, porGradoId: Map<Int, Int>) {
+        val idsSec = setOf(11, 21, 22, 23, 24, 25)
+        val idAKey = mapOf(
+            20 to "jar", 15 to "p1", 9 to "p2", 19 to "p3", 16 to "p4", 13 to "p5",
+            11 to "s6", 21 to "s7", 22 to "s8", 23 to "s9", 24 to "s10", 25 to "s11"
+        )
+        var prim = 0
+        var sec = 0
+        val detalle = mutableMapOf<String, String>()
+        for ((gid, cant) in porGradoId) {
+            if (gid in idsSec) sec += cant else prim += cant
+            val key = idAKey[gid]
+            if (key != null && cant > 0) {
+                detalle[key] = cant.toString()
+            }
+        }
+        val totalBackend = prim + sec
+        if (totalBackend <= 0) {
+            limpiarFecha(context, fecha)
+            return
+        }
+
+        guardarDetalleGradosFecha(context, fecha, detalle)
+        guardarTotalFecha(context, fecha, prim, sec)
+
+        val mananaLocal = obtenerPrimariaFechaJornada(context, fecha, "MANANA") +
+            obtenerSecundariaFechaJornada(context, fecha, "MANANA")
+        val tardeLocal = obtenerPrimariaFechaJornada(context, fecha, "TARDE") +
+            obtenerSecundariaFechaJornada(context, fecha, "TARDE")
+        val coincideSplitLocal = (mananaLocal + tardeLocal) == totalBackend && (mananaLocal > 0 || tardeLocal > 0)
+
+        if (!coincideSplitLocal) {
+            guardarDetalleGradosFechaJornada(context, fecha, "MANANA", detalle)
+            guardarTotalFechaJornada(context, fecha, "MANANA", prim, sec)
+            guardarTotalFechaJornada(context, fecha, "TARDE", 0, 0)
+        }
+
+        if (fecha == obtenerFechaHoy()) {
+            guardarPrimaria(context, prim)
+            guardarSecundaria(context, sec)
+            if (!coincideSplitLocal) {
+                guardarManana(context, totalBackend)
+                guardarTarde(context, 0)
+            }
+        }
     }
 }

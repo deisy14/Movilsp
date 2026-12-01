@@ -739,6 +739,7 @@ class InicioJefaActivity : AppCompatActivity() {
     }
 
     private var asistenciasBackend: List<com.example.movilmanupuladora.data.model.AsistenciaDiaria> = emptyList()
+    private var asistenciaBackendCargada = false
 
     private fun actualizarResumen() {
         val fechaSel = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(diaSeleccionado.time)
@@ -768,13 +769,16 @@ class InicioJefaActivity : AppCompatActivity() {
                     .groupBy { it.obtenerIdGradoReal() }
                     .mapValues { (_, items) -> items.maxByOrNull { it.obtenerIdReal() ?: 0 }!! }
                 val totalBackend = porGrado.values.sumOf { it.ninosPresentes }
-                if (mananaLocal > 0 || tardeLocal > 0) {
+                if ((mananaLocal + tardeLocal) == totalBackend && (mananaLocal > 0 || tardeLocal > 0)) {
                     mananaDia = mananaLocal
                     tardeDia = tardeLocal
                 } else {
                     mananaDia = totalBackend
                     tardeDia = 0
                 }
+            } else if (asistenciaBackendCargada) {
+                mananaDia = 0
+                tardeDia = 0
             } else {
                 mananaDia = mananaLocal
                 tardeDia = tardeLocal
@@ -826,10 +830,7 @@ class InicioJefaActivity : AppCompatActivity() {
                 sessionManager.fetchAuthToken()
                 val fechaHoy = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
 
-                // 1. Sincronizar en tiempo real desde Turnos
-                com.example.movilmanupuladora.utils.PreparacionSyncManager.sincronizarDesdeBackend(this@InicioJefaActivity)
-
-                // 2. Consultar asistencia diaria del backend (filtrada por usuario actual)
+                // Consultar asistencia diaria del backend en paralelo (sin bloquearse detrás de Turnos)
                 val asistenciasRes = RetrofitClient.apiService.obtenerAsistenciaDiaria()
                 if (asistenciasRes.isSuccessful && asistenciasRes.body() != null) {
                     val userIdActual = sessionManager.getUserId()
@@ -837,24 +838,20 @@ class InicioJefaActivity : AppCompatActivity() {
                         userIdActual <= 0 || (it.idUsuarioManipuladora ?: it.usuarioManipuladora) == userIdActual
                     }
                     asistenciasBackend = lista
+                    asistenciaBackendCargada = true
                     val asistenciasHoy = lista.filter { it.fecha.trim().startsWith(fechaHoy) }
 
                     if (asistenciasHoy.isNotEmpty()) {
                         val porGrado = asistenciasHoy
                             .groupBy { it.obtenerIdGradoReal() }
-                            .mapValues { (_, items) -> items.maxByOrNull { it.obtenerIdReal() ?: 0 }!! }
-                        val idsSecundaria = setOf(11, 21, 22, 23, 24, 25)
-                        var p = 0
-                        var s = 0
-                        for ((gid, reg) in porGrado) {
-                            if (gid in idsSecundaria) s += reg.ninosPresentes else p += reg.ninosPresentes
-                        }
-                        val total = p + s
-                        if (total > 0) {
-                            AsistenciaManager.guardarPrimaria(this@InicioJefaActivity, p)
-                            AsistenciaManager.guardarSecundaria(this@InicioJefaActivity, s)
-                            AsistenciaManager.guardarManana(this@InicioJefaActivity, total)
-                        }
+                            .mapValues { (_, items) -> items.maxByOrNull { it.obtenerIdReal() ?: 0 }!!.ninosPresentes }
+                        AsistenciaManager.sincronizarFechaDesdeBackend(
+                            this@InicioJefaActivity,
+                            fechaHoy,
+                            porGrado
+                        )
+                    } else {
+                        AsistenciaManager.limpiarFecha(this@InicioJefaActivity, fechaHoy)
                     }
 
                     actualizarResumen()
