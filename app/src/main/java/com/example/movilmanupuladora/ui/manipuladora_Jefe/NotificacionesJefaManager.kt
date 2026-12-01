@@ -90,9 +90,14 @@ object NotificacionesJefaManager {
         }
     }
 
+    private fun claveLeidasUsuario(context: Context): String {
+        val userId = SessionManager(context).getUserId()
+        return if (userId > 0) "NOTIFS_LEIDAS_CSV_$userId" else "NOTIFS_LEIDAS_CSV"
+    }
+
     private fun obtenerConjuntoLeidas(context: Context): MutableSet<String> {
         val prefs = context.getSharedPreferences("JEFA_NOTIFS_STORE", Context.MODE_PRIVATE)
-        val csv = prefs.getString("NOTIFS_LEIDAS_CSV", "") ?: ""
+        val csv = prefs.getString(claveLeidasUsuario(context), "") ?: ""
         val set = csv.split("|").map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet()
         // Migrar si existían en el StringSet anterior
         val legacy = prefs.getStringSet("NOTIFS_LEIDAS", emptySet())
@@ -108,7 +113,7 @@ object NotificacionesJefaManager {
         val leidas = obtenerConjuntoLeidas(context)
         if (leidas.add(id)) {
             prefs.edit()
-                .putString("NOTIFS_LEIDAS_CSV", leidas.joinToString("|"))
+                .putString(claveLeidasUsuario(context), leidas.joinToString("|"))
                 .apply()
         }
         val lista = obtenerNotificacionesSede(context)
@@ -234,7 +239,8 @@ object NotificacionesJefaManager {
 
                     val remMatch = Regex("(?:#REM-|FAC-?)[0-9A-Za-z-]+", RegexOption.IGNORE_CASE).find(textoCompleto)?.value
 
-                    val notifId = "backend_${nb.idNotificacion ?: System.currentTimeMillis()}"
+                    val idNum = nb.idNotificacion
+                    val notifId = "backend_${idNum ?: System.currentTimeMillis()}"
                     if (nb.leido == true) {
                         marcarLeida(context, notifId)
                     }
@@ -250,18 +256,27 @@ object NotificacionesJefaManager {
                                 fecha = fechaFormateada,
                                 categoria = cat,
                                 timestamp = tsBackend,
-                                leida = nb.leido == true,
+                                leida = nb.leido == true || esLeida(context, notifId),
                                 numeroRemision = remMatch
                             )
                         )
                     } else {
-                        // Actualizar fecha real, timestamp y estado leído si antes estaba en "Reciente" o sin leer
+                        // Actualizar fecha real, timestamp y sincronizar lectura local pendiente hacia el backend
                         val previo = listaActual[idxExistente]
+                        val leidaLocal = previo.leida || esLeida(context, previo.id) || esLeida(context, notifId)
+                        if (leidaLocal) {
+                            marcarLeida(context, notifId)
+                            if (nb.leido != true && idNum != null && !esEntrega) {
+                                withContext(Dispatchers.IO) {
+                                    runCatching { RetrofitClient.apiService.marcarNotificacionLeida(idNum) }
+                                }
+                            }
+                        }
                         listaActual[idxExistente] = previo.copy(
                             id = notifId,
                             fecha = if (fechaFormateada != "Reciente") fechaFormateada else previo.fecha,
                             timestamp = if (tsBackend > 0) tsBackend else previo.timestamp,
-                            leida = previo.leida || (nb.leido == true)
+                            leida = leidaLocal || (nb.leido == true)
                         )
                     }
                 }

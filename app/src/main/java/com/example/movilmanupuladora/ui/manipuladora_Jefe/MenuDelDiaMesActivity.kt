@@ -68,6 +68,7 @@ class MenuDelDiaMesActivity : AppCompatActivity() {
     private val sessionManager by lazy { SessionManager(this) }
     private val menuRepository = MenuRepository(RetrofitClient.apiService)
     private val platosCatalogoPae = mutableListOf<PlatoResponse>()
+    private var primeraCargaEnCurso = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -90,30 +91,45 @@ class MenuDelDiaMesActivity : AppCompatActivity() {
         configurarEventos()
         generarGridMes()
         actualizarDetallePlatos()
-        cargarPlatosBackend()
-        cargarAsistenciasDelBackend()
-
-        val idSedeSincronizar = SedeContratoManager.resolverIdSedeEfectivo(sessionManager)
-        lifecycleScope.launch {
-            try {
-                SedeContratoManager.sincronizarSeccionesContrato(this@MenuDelDiaMesActivity, idSedeSincronizar)
-                PreparacionSyncManager.sincronizarMenusPorFechaDesdeBackend(this@MenuDelDiaMesActivity)
-                generarGridMes()
-                actualizarDetallePlatos()
-            } catch (_: Exception) { }
-        }
+        primeraCargaEnCurso = true
+        sincronizarDatosHistorial(forzarMenus = false)
     }
 
     override fun onResume() {
         super.onResume()
+        if (primeraCargaEnCurso) {
+            primeraCargaEnCurso = false
+            return
+        }
         actualizarDetallePlatos()
         generarGridMes()
+        sincronizarDatosHistorial(forzarMenus = false)
+    }
+
+    private fun sincronizarDatosHistorial(forzarMenus: Boolean) {
+        cargarPlatosBackend()
         cargarAsistenciasDelBackend()
         val idSedeSincronizar = SedeContratoManager.resolverIdSedeEfectivo(sessionManager)
         lifecycleScope.launch {
             try {
-                SedeContratoManager.sincronizarSeccionesContrato(this@MenuDelDiaMesActivity, idSedeSincronizar)
-                PreparacionSyncManager.sincronizarMenusPorFechaDesdeBackend(this@MenuDelDiaMesActivity)
+                kotlinx.coroutines.coroutineScope {
+                    launch {
+                        runCatching {
+                            SedeContratoManager.sincronizarSeccionesContrato(
+                                this@MenuDelDiaMesActivity,
+                                idSedeSincronizar
+                            )
+                        }
+                    }
+                    launch {
+                        runCatching {
+                            PreparacionSyncManager.sincronizarMenusPorFechaDesdeBackend(
+                                this@MenuDelDiaMesActivity,
+                                forzar = forzarMenus
+                            )
+                        }
+                    }
+                }
                 generarGridMes()
                 actualizarDetallePlatos()
             } catch (_: Exception) { }
@@ -137,10 +153,10 @@ class MenuDelDiaMesActivity : AppCompatActivity() {
     private fun cargarPlatosBackend() {
         lifecycleScope.launch {
             try {
-                val res = menuRepository.obtenerPlatos()
-                if (res.isSuccessful && !res.body().isNullOrEmpty()) {
+                val platos = PreparacionSyncManager.obtenerPlatosConCache(this@MenuDelDiaMesActivity)
+                if (platos.isNotEmpty()) {
                     platosCatalogoPae.clear()
-                    platosCatalogoPae.addAll(res.body()!!)
+                    platosCatalogoPae.addAll(platos)
                 }
             } catch (_: Exception) { }
         }

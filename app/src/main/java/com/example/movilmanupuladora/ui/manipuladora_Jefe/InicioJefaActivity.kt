@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -154,16 +155,28 @@ class InicioJefaActivity : AppCompatActivity() {
             }
             launch {
                 try {
-                    SedeContratoManager.sincronizarSeccionesContrato(this@InicioJefaActivity, idSede ?: 0)
+                    val secciones = SedeContratoManager.sincronizarSeccionesContrato(this@InicioJefaActivity, idSede ?: 0)
                     actualizarResumen()
                     actualizarPlatosVisuales()
-                } catch (_: Exception) { }
+                    if (secciones.isEmpty()) {
+                        Toast.makeText(
+                            this@InicioJefaActivity,
+                            "No se pudieron cargar los servicios",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                } catch (_: Exception) {
+                    Toast.makeText(
+                        this@InicioJefaActivity,
+                        "No se pudieron cargar los servicios",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
             launch {
                 try {
-                    val res = RetrofitClient.apiService.obtenerPlatos()
-                    if (res.isSuccessful && !res.body().isNullOrEmpty()) {
-                        MenuPaeCatalog.registrarPlatosDesdeBackend(res.body()!!)
+                    val platos = PreparacionSyncManager.obtenerPlatosConCache(this@InicioJefaActivity)
+                    if (platos.isNotEmpty()) {
                         actualizarPlatosVisuales()
                     }
                 } catch (_: Exception) { }
@@ -452,7 +465,7 @@ class InicioJefaActivity : AppCompatActivity() {
             binding.txtNombreMerienda, binding.lblComponenteMerienda, binding.txtComponenteMerienda
         )
 
-        val seccionesActivas = SedeContratoManager.obtenerSeccionesActivas(this).ifEmpty { setOf("Desayuno") }
+        val seccionesActivas = SedeContratoManager.obtenerSeccionesActivas(this)
         acomodarTarjetasSegunSecciones(seccionesActivas)
         aplicarEstiloFinDeSemana(esFinDeSemana, etiquetaUltimoDia)
     }

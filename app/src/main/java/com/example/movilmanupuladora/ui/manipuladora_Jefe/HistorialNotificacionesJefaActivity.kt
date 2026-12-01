@@ -74,11 +74,6 @@ class HistorialNotificacionesJefaActivity : AppCompatActivity() {
                 itemBinding.txtFechaNotif.text = notif.fecha
                 itemBinding.badgeCategoriaNotif.text = notif.categoria
 
-                val entregaYaRecibida = !notif.numeroRemision.isNullOrBlank() &&
-                        getSharedPreferences("ENTREGAS_RECIBIDAS_PREFS", MODE_PRIVATE)
-                            .getBoolean("recibida_${notif.numeroRemision}", false)
-                val esLeida = notif.leida || entregaYaRecibida || NotificacionesJefaManager.esLeida(this, notif.id)
-
                 val textoCompleto = "${notif.titulo} ${notif.mensaje}"
                 val esRechazoMenu = textoCompleto.contains("rechaz", ignoreCase = true) ||
                         textoCompleto.contains("cambiar el menú", ignoreCase = true) ||
@@ -91,6 +86,16 @@ class HistorialNotificacionesJefaActivity : AppCompatActivity() {
                         textoCompleto.contains("factura", ignoreCase = true) ||
                         textoCompleto.contains("FAC", ignoreCase = true) ||
                         textoCompleto.contains("#REM", ignoreCase = true)
+
+                val entregaYaRecibida = !notif.numeroRemision.isNullOrBlank() &&
+                        getSharedPreferences("ENTREGAS_RECIBIDAS_PREFS", MODE_PRIVATE)
+                            .getBoolean("recibida_${notif.numeroRemision}", false)
+                // Si es una notificación de entrega, solo cuenta como leída cuando ya fue firmada/recibida.
+                val esLeida = if (esEntrega) {
+                    entregaYaRecibida
+                } else {
+                    notif.leida || NotificacionesJefaManager.esLeida(this, notif.id)
+                }
 
                 val density = resources.displayMetrics.density
                 if (esLeida) {
@@ -167,8 +172,9 @@ class HistorialNotificacionesJefaActivity : AppCompatActivity() {
                         if (notif.id.startsWith("backend_")) {
                             val idBackend = notif.id.removePrefix("backend_").toIntOrNull()
                             if (idBackend != null) {
-                                lifecycleScope.launch {
+                                lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
                                     try {
+                                        com.example.movilmanupuladora.data.api.RetrofitClient.cargarToken(this@HistorialNotificacionesJefaActivity)
                                         com.example.movilmanupuladora.data.api.RetrofitClient.apiService
                                             .marcarNotificacionLeida(idBackend)
                                     } catch (_: Exception) { }
@@ -194,23 +200,27 @@ class HistorialNotificacionesJefaActivity : AppCompatActivity() {
                 }
 
                 itemBinding.cardItemNotificacion.setOnClickListener {
-                    NotificacionesJefaManager.marcarLeida(this, notif.id)
-                    itemBinding.cardItemNotificacion.setCardBackgroundColor(Color.parseColor("#FFFFFF"))
-                    itemBinding.cardItemNotificacion.strokeColor = Color.parseColor("#F1F5F9")
-                    itemBinding.cardItemNotificacion.strokeWidth = (1 * density).toInt()
-                    itemBinding.badgeEstadoNotif.text = "Leída"
-                    itemBinding.badgeEstadoNotif.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#DCFCE7"))
-                    itemBinding.badgeEstadoNotif.setTextColor(Color.parseColor("#166534"))
+                    // Las entregas NO se marcan como leídas al abrirlas: solo cuando se firma y confirma en RegistrarEntregaActivity.
+                    if (!esEntrega) {
+                        NotificacionesJefaManager.marcarLeida(this, notif.id)
+                        itemBinding.cardItemNotificacion.setCardBackgroundColor(Color.parseColor("#FFFFFF"))
+                        itemBinding.cardItemNotificacion.strokeColor = Color.parseColor("#F1F5F9")
+                        itemBinding.cardItemNotificacion.strokeWidth = (1 * density).toInt()
+                        itemBinding.badgeEstadoNotif.text = "Leída"
+                        itemBinding.badgeEstadoNotif.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#DCFCE7"))
+                        itemBinding.badgeEstadoNotif.setTextColor(Color.parseColor("#166534"))
 
-                    // Marcar también como leída en el backend si proviene de allí
-                    if (notif.id.startsWith("backend_")) {
-                        val idBackend = notif.id.removePrefix("backend_").toIntOrNull()
-                        if (idBackend != null) {
-                            lifecycleScope.launch {
-                                try {
-                                    com.example.movilmanupuladora.data.api.RetrofitClient.apiService
-                                        .marcarNotificacionLeida(idBackend)
-                                } catch (_: Exception) { }
+                        // Marcar también como leída en el backend si proviene de allí
+                        if (notif.id.startsWith("backend_")) {
+                            val idBackend = notif.id.removePrefix("backend_").toIntOrNull()
+                            if (idBackend != null) {
+                                lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+                                    try {
+                                        com.example.movilmanupuladora.data.api.RetrofitClient.cargarToken(this@HistorialNotificacionesJefaActivity)
+                                        com.example.movilmanupuladora.data.api.RetrofitClient.apiService
+                                            .marcarNotificacionLeida(idBackend)
+                                    } catch (_: Exception) { }
+                                }
                             }
                         }
                     }

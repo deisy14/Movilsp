@@ -611,8 +611,8 @@ object SedeContratoManager {
             return guardadasSede
         }
 
-        // Fallback temporal mientras termina la primera sincronización de red para la sede
-        return setOf("Desayuno")
+        // No inventar servicios predeterminados si aún no se confirman desde el contrato
+        return emptySet()
     }
 
     /**

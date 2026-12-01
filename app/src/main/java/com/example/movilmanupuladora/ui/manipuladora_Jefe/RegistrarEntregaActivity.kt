@@ -203,17 +203,26 @@ class RegistrarEntregaActivity : AppCompatActivity() {
                             } ?: intent.getStringExtra("supervisor_nombre")?.takeIf { it.isNotBlank() } ?: "Santiago"
                             nombreSupervisor = supervisor
 
-                            // Verificar si todos los alimentos de esta remisión ya fueron aceptados
+                            // Verificar si todos los alimentos de esta remisión ya fueron aceptados en el backend (fuente oficial)
                             val yaAceptadaBackend = entregasRemision.all {
                                 (it.estado ?: "").equals("RECIBIDA", ignoreCase = true)
                             }
 
                             val key = normalizarClaveRemision(numeroRemision)
                             val prefs = getSharedPreferences("ENTREGAS_RECIBIDAS_PREFS", Context.MODE_PRIVATE)
-                            val yaAceptadaLocal = prefs.getBoolean("remision_aceptada_$key", false)
-
-                            if (yaAceptadaBackend || yaAceptadaLocal) {
+                            if (yaAceptadaBackend) {
                                 entregaYaAceptada = true
+                                prefs.edit()
+                                    .putBoolean("remision_aceptada_$key", true)
+                                    .putBoolean("recibida_$numeroRemision", true)
+                                    .apply()
+                            } else {
+                                // Si en el backend sigue pendiente, limpiar cualquier marca local vieja para permitir firmar
+                                entregaYaAceptada = false
+                                prefs.edit()
+                                    .remove("remision_aceptada_$key")
+                                    .remove("recibida_$numeroRemision")
+                                    .apply()
                             }
 
                             listaIngredientesDespacho.clear()
@@ -628,7 +637,17 @@ class RegistrarEntregaActivity : AppCompatActivity() {
                         it.titulo == tituloLocal ||
                             (!it.numeroRemision.isNullOrBlank() && it.numeroRemision.equals(numeroRemision, ignoreCase = true))
                     }
-                    .forEach { NotificacionesJefaManager.marcarLeida(this@RegistrarEntregaActivity, it.id) }
+                    .forEach { notif ->
+                        NotificacionesJefaManager.marcarLeida(this@RegistrarEntregaActivity, notif.id)
+                        if (notif.id.startsWith("backend_")) {
+                            val idBackend = notif.id.removePrefix("backend_").toIntOrNull()
+                            if (idBackend != null) {
+                                launch(Dispatchers.IO) {
+                                    runCatching { RetrofitClient.apiService.marcarNotificacionLeida(idBackend) }
+                                }
+                            }
+                        }
+                    }
             } catch (_: Exception) {}
 
             // 4. CONFIRMACIÓN POR LOTES EN EL BACKEND (el backend notifica automáticamente a Supervisor y Admin)

@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.example.movilmanupuladora.data.api.RetrofitClient
 import com.example.movilmanupuladora.data.model.MenuPaeCatalog
+import com.example.movilmanupuladora.data.model.PlatoResponse
 import com.example.movilmanupuladora.data.model.Turno
 import com.example.movilmanupuladora.ui.auth.LoginActivity
 import com.example.movilmanupuladora.ui.manipuladora_Jefe.AsistenciaManager
@@ -131,33 +132,70 @@ object PreparacionSyncManager {
     private var ultimaSyncBackendMs: Long = 0L
 
     @Volatile
-    private var ultimoUidSync: Int = -1
+    private var ultimoScopeSync: String = ""
 
-    @Volatile
-    private var ultimaSyncMenusMs: Long = 0L
+    private val ultimaSyncMenusPorSede = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val platosCachePorSede = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<PlatoResponse>>>()
+
+    private const val TTL_TURNOS_MS = 120_000L
+    private const val TTL_MENUS_MS = 120_000L
+    private const val TTL_PLATOS_MS = 300_000L
+
+    private fun claveScopeSede(context: Context): String {
+        val sm = SessionManager(context)
+        val inst = sm.getInstitucionId()
+        val sede = SedeContratoManager.resolverIdSedeEfectivo(sm)
+        return "${inst}_${sede}"
+    }
+
+    suspend fun obtenerPlatosConCache(context: Context, forzar: Boolean = false): List<PlatoResponse> = withContext(Dispatchers.IO) {
+        val scopeKey = claveScopeSede(context)
+        val ahora = System.currentTimeMillis()
+        val cached = platosCachePorSede[scopeKey]
+        if (!forzar && cached != null && cached.second.isNotEmpty() && (ahora - cached.first) < TTL_PLATOS_MS) {
+            MenuPaeCatalog.registrarPlatosDesdeBackend(cached.second)
+            return@withContext cached.second
+        }
+        return@withContext try {
+            SessionManager.getToken(context)
+            val res = RetrofitClient.apiService.obtenerPlatos()
+            if (res.isSuccessful && !res.body().isNullOrEmpty()) {
+                val platos = res.body()!!
+                MenuPaeCatalog.registrarPlatosDesdeBackend(platos)
+                val sm = SessionManager(context)
+                for (p in platos) {
+                    val nom = p.nombrePlato?.trim().orEmpty()
+                    if (nom.isNotBlank()) {
+                        sm.savePlatoMetaCache(context, nom, p.imagenUrl, p.componente)
+                    }
+                }
+                platosCachePorSede[scopeKey] = System.currentTimeMillis() to platos
+                platos
+            } else {
+                cached?.second ?: emptyList()
+            }
+        } catch (_: Exception) {
+            cached?.second ?: emptyList()
+        }
+    }
 
     suspend fun sincronizarDesdeBackend(context: Context, forzar: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         try {
-            val uidActual = SessionManager(context).getUserId()
+            val sm = SessionManager(context)
+            val scopeActual = "${sm.getUserId()}_${claveScopeSede(context)}"
             val ahora = System.currentTimeMillis()
-            if (!forzar && uidActual == ultimoUidSync && (ahora - ultimaSyncBackendMs) < 30_000L) {
+            if (!forzar && scopeActual == ultimoScopeSync && (ahora - ultimaSyncBackendMs) < TTL_TURNOS_MS) {
                 return@withContext true
             }
-            ultimoUidSync = uidActual
+            ultimoScopeSync = scopeActual
             SessionManager.getToken(context)
-            val debeSincronizarMenus = forzar || (ahora - ultimaSyncMenusMs) > 60_000L
             val resp = coroutineScope {
                 val turnosDef = async { RetrofitClient.apiService.obtenerTurnos() }
                 val manipDef = async { runCatching { ManipuladorasManager.cargarDesdeBackend() } }
-                val menusFechaDef = if (debeSincronizarMenus) {
-                    async {
-                        runCatching { sincronizarMenusPorFechaDesdeBackend(context) }
-                        ultimaSyncMenusMs = System.currentTimeMillis()
-                    }
-                } else null
+                val menusFechaDef = async { runCatching { sincronizarMenusPorFechaDesdeBackend(context, forzar = forzar) } }
                 val r = turnosDef.await()
                 manipDef.await()
-                menusFechaDef?.await()
+                menusFechaDef.await()
                 r
             }
             ultimaSyncBackendMs = System.currentTimeMillis()
@@ -1658,31 +1696,34 @@ object PreparacionSyncManager {
      * Sincroniza los menús programados en /api/menus/ del backend para la sede actual
      * hacia SessionManager por fecha y servicio, para que aparezcan en Historial y Menú del día.
      */
-    suspend fun sincronizarMenusPorFechaDesdeBackend(context: Context): Boolean = withContext(Dispatchers.IO) {
+    suspend fun sincronizarMenusPorFechaDesdeBackend(context: Context, forzar: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         try {
             SessionManager.getToken(context)
             val sessionMgr = SessionManager(context)
             val idSede = SedeContratoManager.resolverIdSedeEfectivo(sessionMgr)
             if (idSede <= 0) return@withContext false
 
-            val (mRes, pRes) = coroutineScope {
+            val scopeKey = claveScopeSede(context)
+            val ahora = System.currentTimeMillis()
+            val ultima = ultimaSyncMenusPorSede[scopeKey] ?: 0L
+            if (!forzar && (ahora - ultima) < TTL_MENUS_MS) {
+                return@withContext true
+            }
+
+            val (mRes, platosLista) = coroutineScope {
                 val mDef = async { RetrofitClient.apiService.obtenerMenusRaw() }
-                val pDef = async { runCatching { RetrofitClient.apiService.obtenerPlatos() }.getOrNull() }
+                val pDef = async { obtenerPlatosConCache(context, forzar = forzar) }
                 Pair(mDef.await(), pDef.await())
             }
             if (!mRes.isSuccessful || mRes.body() == null) return@withContext false
 
             val platosMapa = mutableMapOf<Int, String>()
-            try {
-                if (pRes != null && pRes.isSuccessful && !pRes.body().isNullOrEmpty()) {
-                    for (p in pRes.body()!!) {
-                        val nom = p.nombrePlato?.trim()
-                        if (p.idPlato > 0 && !nom.isNullOrBlank()) {
-                            platosMapa[p.idPlato] = nom
-                        }
-                    }
+            for (p in platosLista) {
+                val nom = p.nombrePlato?.trim()
+                if (p.idPlato > 0 && !nom.isNullOrBlank()) {
+                    platosMapa[p.idPlato] = nom
                 }
-            } catch (_: Exception) { }
+            }
 
             val root = mRes.body()!!
             val arr = when {
@@ -1788,9 +1829,16 @@ object PreparacionSyncManager {
                     } else if (mEstado.contains("aprob", ignoreCase = true)) {
                         sessionMgr.savePlatoRechazadoDiaServicio(context, mFecha, servicio, "")
                     }
+                    if (obj.has("id_plato") && obj.get("id_plato").isJsonObject) {
+                        val po = obj.getAsJsonObject("id_plato")
+                        val imgUrl = if (po.has("imagen_url") && po.get("imagen_url").isJsonPrimitive) po.get("imagen_url").asString else null
+                        val compStr = if (po.has("componente") && po.get("componente").isJsonPrimitive) po.get("componente").asString else null
+                        sessionMgr.savePlatoMetaCache(context, nombrePlato, imgUrl, compStr)
+                    }
                     sincronizados++
                 }
             }
+            ultimaSyncMenusPorSede[scopeKey] = System.currentTimeMillis()
             sincronizados > 0
         } catch (e: Exception) {
             Log.e(TAG, "Error sincronizando menus por fecha: ${e.message}")
