@@ -291,7 +291,14 @@ class InicioJefaActivity : AppCompatActivity() {
                 estadoMenu.equals("Aprobada", ignoreCase = true)
 
         if (!nombre.isNullOrBlank() && estaAprobado) {
-            badge.text = servicio
+            val misDelServ = com.example.movilmanupuladora.utils.PreparacionSyncManager
+                .obtenerMisAsignaciones(this)
+                .filter { it.servicio.equals(servicio, ignoreCase = true) }
+            val servFinalizado = misDelServ.isNotEmpty() && misDelServ.all {
+                it.estado.contains("final", ignoreCase = true) ||
+                    it.estado.contains("complet", ignoreCase = true)
+            }
+            badge.text = if (servFinalizado) "$servicio · Finalizado ✓" else servicio
             badge.setBackgroundResource(R.drawable.bg_chip_seleccionado)
             badge.setTextColor(Color.parseColor("#15803D"))
             img.visibility = View.VISIBLE
@@ -358,7 +365,11 @@ class InicioJefaActivity : AppCompatActivity() {
             fechaClave = fechaClave,
             platoNombre = item.plato,
             componente = item.componente,
-            yaFinalizado = false
+            yaFinalizado = false,
+            onFinalizado = {
+                actualizarPlatosVisuales()
+                actualizarResumen()
+            }
         )
     }
 

@@ -108,9 +108,14 @@ class ManipuladorasAsignadasActivity : AppCompatActivity() {
         manipuladoras.clear()
 
         val prefs = getSharedPreferences("ManipuladoraJefe", MODE_PRIVATE)
+        val servKey = when {
+            jornada.contains("almuerzo", ignoreCase = true) -> "Almuerzo"
+            jornada.contains("merienda", ignoreCase = true) -> "Merienda"
+            else -> "Desayuno"
+        }
 
-        // Cargar componente asignado a la Jefa de Cocina
-        componenteJefa = prefs.getString("comp_jefa", null)
+        // Cargar componente asignado a la Jefa de Cocina para el servicio actual
+        componenteJefa = prefs.getString("comp_${servKey}_jefa", null)
 
         // Obtener manipuladoras reales del ManipuladorasManager
         val listaReal = ManipuladorasManager.obtenerManipuladoras().filter { it.activa }
@@ -121,10 +126,12 @@ class ManipuladorasAsignadasActivity : AppCompatActivity() {
         }
 
         for (m in listaReal) {
-            // Buscar componente guardado por correo (preferido) o por nombre
-            val keyCorreo = "comp_correo_" + m.correo.replace("@", "_").replace(".", "_").lowercase()
-            val keyNombre = "comp_" + m.nombre.replace(" ", "_").lowercase()
-            val guardado = prefs.getString(keyCorreo, null) ?: prefs.getString(keyNombre, null)
+            // Leer únicamente claves del servicio actual para evitar cruzar Desayuno/Almuerzo/Merienda
+            val normCorreo = m.correo.replace("@", "_").replace(".", "_").lowercase()
+            val normNombre = m.nombre.replace(" ", "_").lowercase()
+            val guardado = prefs.getString("comp_uid_${servKey}_${m.idUsuario}", null)
+                ?: prefs.getString("comp_correo_${servKey}_$normCorreo", null)
+                ?: prefs.getString("comp_${servKey}_$normNombre", null)
 
             val componenteValido = if (!guardado.isNullOrBlank() && !componentesOcupados.contains(guardado.lowercase().trim())) {
                 componentesOcupados.add(guardado.lowercase().trim())
@@ -789,41 +796,51 @@ class ManipuladorasAsignadasActivity : AppCompatActivity() {
         val jefaSinTilde = Normalizer.normalize(nombreJefa, Normalizer.Form.NFD)
             .replace("\\p{InCombiningDiacriticalMarks}+".toRegex(), "")
             .trim().replace(" ", "_").lowercase()
+        val servKeySave = when {
+            jornada.contains("almuerzo", ignoreCase = true) -> "Almuerzo"
+            jornada.contains("merienda", ignoreCase = true) -> "Merienda"
+            else -> "Desayuno"
+        }
         editor.putString("comp_$jefaSinTilde", componenteJefa ?: "")
+        editor.putString("comp_${servKeySave}_jefa", componenteJefa ?: "")
         if (correoJefa.isNotBlank()) {
-            val keyCorreoJefa =
-                "comp_correo_" + correoJefa.trim().replace("@", "_").replace(".", "_").lowercase()
-            editor.putString(keyCorreoJefa, componenteJefa ?: "")
+            val normCorreoJefa = correoJefa.trim().replace("@", "_").replace(".", "_").lowercase()
+            editor.putString("comp_correo_$normCorreoJefa", componenteJefa ?: "")
+            editor.putString("comp_correo_${servKeySave}_$normCorreoJefa", componenteJefa ?: "")
         }
 
         for (m in manipuladoras) {
             val comp = m.componenteAsignado ?: ""
-            // Guardar con clave por nombre normal
-            val keyNombre = "comp_" + m.nombre.trim().replace(" ", "_").lowercase()
-            editor.putString(keyNombre, comp)
+            // Guardar con clave por nombre normal y por servicio
+            val normNombreM = m.nombre.trim().replace(" ", "_").lowercase()
+            editor.putString("comp_$normNombreM", comp)
+            editor.putString("comp_${servKeySave}_$normNombreM", comp)
 
             // Guardar con clave sin tildes (ej: sanchez vs sánchez)
             val nombreSinTilde = Normalizer.normalize(m.nombre, Normalizer.Form.NFD)
                 .replace("\\p{InCombiningDiacriticalMarks}+".toRegex(), "")
                 .trim().replace(" ", "_").lowercase()
             editor.putString("comp_$nombreSinTilde", comp)
+            editor.putString("comp_${servKeySave}_$nombreSinTilde", comp)
 
             // Guardar con clave por primer nombre (ej: andrea)
             val primerNombre = m.nombre.trim().split(" ").firstOrNull()?.lowercase() ?: ""
             if (primerNombre.isNotBlank()) {
                 editor.putString("comp_$primerNombre", comp)
+                editor.putString("comp_${servKeySave}_$primerNombre", comp)
             }
 
             if (m.correo.isNotBlank()) {
-                val keyCorreo =
-                    "comp_correo_" + m.correo.trim().replace("@", "_").replace(".", "_").lowercase()
-                editor.putString(keyCorreo, comp)
+                val normCorreoM = m.correo.trim().replace("@", "_").replace(".", "_").lowercase()
+                editor.putString("comp_correo_$normCorreoM", comp)
+                editor.putString("comp_correo_${servKeySave}_$normCorreoM", comp)
             }
 
             // Guardar nombre y clave por UID de la manipuladora para referencia
             editor.putString("manip_nombre_${m.correo}", m.nombre)
             if (m.idUsuario > 0) {
                 editor.putString("comp_uid_${m.idUsuario}", comp)
+                editor.putString("comp_uid_${servKeySave}_${m.idUsuario}", comp)
                 editor.putString("manip_nombre_uid_${m.idUsuario}", m.nombre)
                 editor.putString("manip_correo_uid_${m.idUsuario}", m.correo)
             }

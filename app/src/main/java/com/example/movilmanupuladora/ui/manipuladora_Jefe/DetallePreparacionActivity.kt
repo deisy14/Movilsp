@@ -136,10 +136,16 @@ class DetallePreparacionActivity : AppCompatActivity() {
         // -----------------------------------------------------
         val listaManip = ManipuladorasManager.obtenerManipuladoras().filter { it.activa }
         val jefaPrefs = getSharedPreferences("ManipuladoraJefe", MODE_PRIVATE)
+        val servKey = when {
+            jornadaIntent.contains("almuerzo", ignoreCase = true) -> "Almuerzo"
+            jornadaIntent.contains("merienda", ignoreCase = true) -> "Merienda"
+            else -> "Desayuno"
+        }
         val textoManip = if (listaManip.isNotEmpty()) {
             listaManip.joinToString("\n") { m ->
-                val comp = jefaPrefs.getString("comp_uid_${m.idUsuario}", null)
-                    ?: jefaPrefs.getString("comp_${m.nombre.trim().replace(" ", "_").lowercase()}", null)
+                val normNombre = m.nombre.trim().replace(" ", "_").lowercase()
+                val comp = jefaPrefs.getString("comp_uid_${servKey}_${m.idUsuario}", null)
+                    ?: jefaPrefs.getString("comp_${servKey}_$normNombre", null)
                 if (!comp.isNullOrBlank()) "${m.nombre} ($comp)" else m.nombre
             }
         } else {
