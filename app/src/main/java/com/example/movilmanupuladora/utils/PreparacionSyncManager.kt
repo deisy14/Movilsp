@@ -33,7 +33,76 @@ object PreparacionSyncManager {
     private const val TAG = "PreparacionSync"
     private const val PREFIX_PLATO = "PAE_PLATO:"
     private const val PREFIX_COMP = "PAE_COMP:"
+    private const val PREFIX_PLATO_V2 = "PP:"
+    private const val PREFIX_COMP_V2 = "PC:"
     private const val PREFIX_ASIST = "PAE_ASIST:"
+
+    private fun fechaCompactaHoy(): String =
+        SimpleDateFormat("yyMMdd", Locale.getDefault()).format(Date())
+
+    private fun servicioACodigo(servicio: String): String = when {
+        servicio.contains("almuerzo", ignoreCase = true) -> "A"
+        servicio.contains("merienda", ignoreCase = true) -> "M"
+        else -> "D"
+    }
+
+    private fun codigoAServicio(codigo: String): String = when (codigo.trim().uppercase()) {
+        "A" -> "Almuerzo"
+        "M" -> "Merienda"
+        "D" -> "Desayuno"
+        else -> when {
+            codigo.contains("almuerzo", ignoreCase = true) -> "Almuerzo"
+            codigo.contains("merienda", ignoreCase = true) -> "Merienda"
+            else -> "Desayuno"
+        }
+    }
+
+    private data class PlatoTurnoInfo(
+        val platoNombre: String,
+        val jornada: String,
+        val idPlato: Int
+    )
+
+    private fun parsePlatoTurno(t: Turno): PlatoTurnoInfo? {
+        val nom = t.obtenerNombreReal() ?: return null
+        var platoNombre: String
+        val jornada: String
+        val idPlato: Int
+
+        if (nom.startsWith(PREFIX_PLATO_V2)) {
+            val parts = nom.removePrefix(PREFIX_PLATO_V2).split(":", limit = 4)
+            if (parts.size < 4) return null
+            jornada = codigoAServicio(parts[2])
+            val tail = parts[3].split("#", limit = 2)
+            idPlato = tail[0].trim().toIntOrNull() ?: -1
+            platoNombre = if (tail.size > 1) tail[1].trim() else ""
+        } else if (nom.startsWith(PREFIX_PLATO)) {
+            val data = nom.removePrefix(PREFIX_PLATO).split("#")
+            if (data.isEmpty()) return null
+            platoNombre = data[0].trim()
+            jornada = if (data.size > 1 && data[1].isNotBlank()) data[1].trim() else "Mañana"
+            idPlato = if (data.size > 2) data[2].toIntOrNull() ?: -1 else -1
+        } else {
+            return null
+        }
+
+        if (platoNombre.isBlank() && idPlato in 1..20) {
+            val itemPae = MenuPaeCatalog.menus.find { it.numeroMenu == idPlato || it.id == idPlato }
+            if (itemPae != null) {
+                platoNombre = itemPae.nombre
+            }
+        }
+        return PlatoTurnoInfo(platoNombre, jornada, idPlato)
+    }
+
+    private data class CompTurnoInfo(
+        val turno: Turno,
+        val uid: Int,
+        val servTag: String,
+        val estado: String,
+        val comp: String,
+        val isV2: Boolean
+    )
 
     data class AsignacionItem(
         val idUsuario: Int,
@@ -110,76 +179,64 @@ object PreparacionSyncManager {
             var platoEncontrado = false
 
             // 1. Platos seleccionados por servicio (Desayuno, Almuerzo, Merienda)
+            val hoyCompacta = fechaCompactaHoy()
             val turnosPlatos = turnos
                 .filter { t ->
-                    if (t.obtenerNombreReal()?.startsWith(PREFIX_PLATO) != true) return@filter false
-                    if (idSedeActual <= 0) return@filter true
-                    val obsSede = Regex("\\[SEDE:(\\d+)\\]").find(t.observaciones.orEmpty())
-                        ?.groupValues?.getOrNull(1)?.toIntOrNull()
-                    obsSede == null || obsSede == idSedeActual
+                    val nom = t.obtenerNombreReal() ?: return@filter false
+                    when {
+                        nom.startsWith(PREFIX_PLATO_V2) -> {
+                            val parts = nom.removePrefix(PREFIX_PLATO_V2).split(":", limit = 4)
+                            if (parts.size < 4) return@filter false
+                            val sedeTag = parts[0].trim().toIntOrNull() ?: 0
+                            val fechaTag = parts[1].trim()
+                            fechaTag == hoyCompacta && (idSedeActual <= 0 || sedeTag == idSedeActual)
+                        }
+                        nom.startsWith(PREFIX_PLATO) -> {
+                            if (idSedeActual <= 0) return@filter true
+                            val obsSede = Regex("\\[SEDE:(\\d+)\\]").find(t.observaciones.orEmpty())
+                                ?.groupValues?.getOrNull(1)?.toIntOrNull()
+                            obsSede == idSedeActual
+                        }
+                        else -> false
+                    }
                 }
                 .sortedBy { it.obtenerIdReal() ?: 0 }
             for (t in turnosPlatos) {
-                val data = t.obtenerNombreReal()!!.removePrefix(PREFIX_PLATO).split("#")
-                if (data.isNotEmpty()) {
-                    var platoNombre = data[0].trim()
-                    val jornada = if (data.size > 1 && data[1].isNotBlank()) data[1].trim() else "Mañana"
-                    val idPlato = if (data.size > 2) data[2].toIntOrNull() ?: -1 else -1
-
-                    if (platoNombre.isBlank() && idPlato in 1..20) {
-                        val itemPae = MenuPaeCatalog.menus.find { it.numeroMenu == idPlato || it.id == idPlato }
-                        if (itemPae != null) {
-                            platoNombre = itemPae.nombre
-                        }
+                val info = parsePlatoTurno(t) ?: continue
+                if (info.platoNombre.isNotBlank()) {
+                    val jNorm = info.jornada.lowercase()
+                    val servKey = when {
+                        jNorm.contains("desayuno") -> "desayuno"
+                        jNorm.contains("almuerzo") -> "almuerzo"
+                        jNorm.contains("merienda") -> "merienda"
+                        else -> null
                     }
-
-                    if (platoNombre.isNotBlank()) {
-                        val jNorm = jornada.lowercase()
-                        val servKey = when {
-                            jNorm.contains("desayuno") -> "desayuno"
-                            jNorm.contains("almuerzo") -> "almuerzo"
-                            jNorm.contains("merienda") -> "merienda"
-                            else -> null
-                        }
-                        if (servKey != null) {
-                            jefaEditor.putString("plato_$servKey", platoNombre)
-                            jefaEditor.putInt("plato_${servKey}_id", idPlato)
-                            turnoEditor.putString("plato_$servKey", platoNombre)
-                            turnoEditor.putInt("plato_${servKey}_id", idPlato)
-                        }
+                    if (servKey != null) {
+                        jefaEditor.putString("plato_$servKey", info.platoNombre)
+                        jefaEditor.putInt("plato_${servKey}_id", info.idPlato)
+                        turnoEditor.putString("plato_$servKey", info.platoNombre)
+                        turnoEditor.putInt("plato_${servKey}_id", info.idPlato)
                     }
                 }
             }
 
-            val turnoPlatoMasReciente = turnosPlatos.maxByOrNull { it.obtenerIdReal() ?: 0 }
+            val turnoPlatoMasReciente = turnosPlatos
+                .sortedWith(compareBy<Turno> { it.obtenerNombreReal()?.startsWith(PREFIX_PLATO_V2) == true }.thenBy { it.obtenerIdReal() ?: 0 })
+                .lastOrNull()
 
             if (turnoPlatoMasReciente != null) {
-                val data = turnoPlatoMasReciente.obtenerNombreReal()!!.removePrefix(PREFIX_PLATO).split("#")
-                if (data.isNotEmpty()) {
-                    var platoNombre = data[0].trim()
-                    val jornada = if (data.size > 1 && data[1].isNotBlank()) data[1].trim() else "Mañana"
-                    val idPlato = if (data.size > 2) data[2].toIntOrNull() ?: -1 else -1
+                val info = parsePlatoTurno(turnoPlatoMasReciente)
+                if (info != null && info.platoNombre.isNotBlank()) {
+                    sessionMgr.savePlatoSeleccionado(info.platoNombre, if (info.idPlato > 0) info.idPlato else null)
 
-                    // Restaurar nombre completo oficial solo si no venía nombre en la etiqueta
-                    if (platoNombre.isBlank() && idPlato in 1..20) {
-                        val itemPae = MenuPaeCatalog.menus.find { it.numeroMenu == idPlato || it.id == idPlato }
-                        if (itemPae != null) {
-                            platoNombre = itemPae.nombre
-                        }
-                    }
+                    jefaEditor.putString("plato_actual", info.platoNombre)
+                    jefaEditor.putString("jornada", info.jornada)
 
-                    if (platoNombre.isNotBlank()) {
-                        sessionMgr.savePlatoSeleccionado(platoNombre, if (idPlato > 0) idPlato else null)
-
-                        jefaEditor.putString("plato_actual", platoNombre)
-                        jefaEditor.putString("jornada", jornada)
-
-                        turnoEditor.putString("plato_nombre", platoNombre)
-                        turnoEditor.putString("plato_jornada", jornada)
-                        turnoEditor.putInt("plato_id", idPlato)
-                        platoEncontrado = true
-                        Log.d(TAG, "Plato sincronizado desde nube: $platoNombre ($jornada)")
-                    }
+                    turnoEditor.putString("plato_nombre", info.platoNombre)
+                    turnoEditor.putString("plato_jornada", info.jornada)
+                    turnoEditor.putInt("plato_id", info.idPlato)
+                    platoEncontrado = true
+                    Log.d(TAG, "Plato sincronizado desde nube: ${info.platoNombre} (${info.jornada})")
                 }
             }
 
@@ -189,31 +246,91 @@ object PreparacionSyncManager {
             val miUidActual = sessionMgr.getUserId()
             val miCorreoActual = sessionMgr.getUserEmail()?.trim()?.lowercase().orEmpty()
             val miNombreActual = sessionMgr.getUserName()?.trim()?.lowercase().orEmpty()
-            val turnosComp = turnos.filter { it.obtenerNombreReal()?.startsWith(PREFIX_COMP) == true }
-            val turnosPorUsuarioYServicio = mutableMapOf<String, Turno>()
+            val sedePorUid = ManipuladorasManager.obtenerManipuladoras()
+                .filter { it.idUsuario > 0 && (it.idSede ?: 0) > 0 }
+                .associate { it.idUsuario to (it.idSede ?: 0) }
+            val turnosComp = turnos.filter {
+                val nom = it.obtenerNombreReal().orEmpty()
+                nom.startsWith(PREFIX_COMP_V2) || nom.startsWith(PREFIX_COMP)
+            }
+            val parsedPorClave = mutableMapOf<String, CompTurnoInfo>()
 
             for (t in turnosComp) {
-                val raw = t.obtenerNombreReal()!!.removePrefix(PREFIX_COMP)
-                val parts = raw.split(":")
-                if (parts.size >= 3) {
-                    val uid = parts[0].trim().toIntOrNull() ?: continue
-                    val servTag = when {
-                        parts.size >= 4 && parts[1].contains("almuerzo", ignoreCase = true) -> "Almuerzo"
-                        parts.size >= 4 && parts[1].contains("merienda", ignoreCase = true) -> "Merienda"
-                        parts.size >= 4 && parts[1].contains("desayuno", ignoreCase = true) -> "Desayuno"
-                        t.observaciones?.contains("almuerzo", ignoreCase = true) == true -> "Almuerzo"
-                        t.observaciones?.contains("merienda", ignoreCase = true) == true -> "Merienda"
-                        else -> "Desayuno"
-                    }
-                    val compName = if (parts.size >= 4) {
-                        parts.subList(3, parts.size).joinToString(":").trim().lowercase()
-                    } else {
-                        parts.subList(2, parts.size).joinToString(":").trim().lowercase()
-                    }
-                    val key = "$uid:$servTag:$compName"
-                    val actual = turnosPorUsuarioYServicio[key]
-                    if (actual == null || (t.obtenerIdReal() ?: 0) > (actual.obtenerIdReal() ?: 0)) {
-                        turnosPorUsuarioYServicio[key] = t
+                val nom = t.obtenerNombreReal().orEmpty()
+                val parsed: CompTurnoInfo? = if (nom.startsWith(PREFIX_COMP_V2)) {
+                    val parts = nom.removePrefix(PREFIX_COMP_V2).split(":", limit = 6)
+                    if (parts.size >= 6) {
+                        val sedeTag = parts[0].trim().toIntOrNull() ?: 0
+                        val fechaTag = parts[1].trim()
+                        val uid = parts[2].trim().toIntOrNull()
+                        if (uid != null && fechaTag == hoyCompacta && (idSedeActual <= 0 || sedeTag == idSedeActual)) {
+                            val servTag = codigoAServicio(parts[3])
+                            val estado = when (parts[4].trim()) {
+                                "1" -> PreparacionEstadoManager.ESTADO_EN_PROCESO
+                                "2" -> PreparacionEstadoManager.ESTADO_FINALIZADA
+                                else -> PreparacionEstadoManager.ESTADO_POR_HACER
+                            }
+                            val comp = parts[5].trim()
+                            CompTurnoInfo(t, uid, servTag, estado, comp, isV2 = true)
+                        } else null
+                    } else null
+                } else {
+                    val raw = nom.removePrefix(PREFIX_COMP)
+                    val parts = raw.split(":")
+                    if (parts.size >= 3) {
+                        val uid = parts[0].trim().toIntOrNull()
+                        val sedeUid = if (uid != null) sedePorUid[uid] else null
+                        if (uid != null && (idSedeActual <= 0 || sedeUid == idSedeActual)) {
+                            var estado: String
+                            var comp: String
+                            val servTag = when {
+                                parts.size >= 4 && parts[1].contains("almuerzo", ignoreCase = true) -> "Almuerzo"
+                                parts.size >= 4 && parts[1].contains("merienda", ignoreCase = true) -> "Merienda"
+                                parts.size >= 4 && parts[1].contains("desayuno", ignoreCase = true) -> "Desayuno"
+                                t.observaciones?.contains("almuerzo", ignoreCase = true) == true -> "Almuerzo"
+                                t.observaciones?.contains("merienda", ignoreCase = true) == true -> "Merienda"
+                                else -> "Desayuno"
+                            }
+                            if (parts.size >= 4) {
+                                estado = when (parts[2].trim()) {
+                                    "1" -> PreparacionEstadoManager.ESTADO_EN_PROCESO
+                                    "2" -> PreparacionEstadoManager.ESTADO_FINALIZADA
+                                    else -> PreparacionEstadoManager.ESTADO_POR_HACER
+                                }
+                                comp = parts.subList(3, parts.size).joinToString(":").trim()
+                                CompTurnoInfo(t, uid, servTag, estado, comp, isV2 = false)
+                            } else {
+                                val p1 = parts[1].trim()
+                                val p2 = parts.subList(2, parts.size).joinToString(":").trim()
+                                if (p1 == "0" || p1 == "1" || p1 == "2") {
+                                    estado = when (p1) {
+                                        "1" -> PreparacionEstadoManager.ESTADO_EN_PROCESO
+                                        "2" -> PreparacionEstadoManager.ESTADO_FINALIZADA
+                                        else -> PreparacionEstadoManager.ESTADO_POR_HACER
+                                    }
+                                    comp = p2
+                                } else {
+                                    comp = p1
+                                    estado = when {
+                                        p2.contains("proceso", ignoreCase = true) -> PreparacionEstadoManager.ESTADO_EN_PROCESO
+                                        p2.contains("final", ignoreCase = true) -> PreparacionEstadoManager.ESTADO_FINALIZADA
+                                        else -> PreparacionEstadoManager.ESTADO_POR_HACER
+                                    }
+                                }
+                                CompTurnoInfo(t, uid, servTag, estado, comp, isV2 = false)
+                            }
+                        } else null
+                    } else null
+                }
+
+                if (parsed != null && parsed.comp.isNotBlank()) {
+                    val key = "${parsed.uid}:${parsed.servTag}:${parsed.comp.lowercase()}"
+                    val actual = parsedPorClave[key]
+                    val reemplazar = actual == null ||
+                        (parsed.isV2 && !actual.isV2) ||
+                        (parsed.isV2 == actual.isV2 && (t.obtenerIdReal() ?: 0) > (actual.turno.obtenerIdReal() ?: 0))
+                    if (reemplazar) {
+                        parsedPorClave[key] = parsed
                     }
                 }
             }
@@ -238,54 +355,12 @@ object PreparacionSyncManager {
                 jefaPrefs.all.keys.filter { it.startsWith("comp_") }.forEach { jefaEditor.remove(it) }
             }
 
-            for ((keyUS, t) in turnosPorUsuarioYServicio) {
-                val partsKey = keyUS.split(":")
-                val uid = partsKey[0].toIntOrNull() ?: continue
-                val servKeyDef = if (partsKey.size > 1) partsKey[1] else "Desayuno"
-
-                val raw = t.obtenerNombreReal()!!.removePrefix(PREFIX_COMP)
-                val parts = raw.split(":")
-
-                var estado: String
-                var comp: String
-                var servTurno = servKeyDef
-
-                if (parts.size >= 4) {
-                    // Formato nuevo: PAE_COMP:uid:servicio:estadoCode:componente
-                    servTurno = when {
-                        parts[1].contains("almuerzo", ignoreCase = true) -> "Almuerzo"
-                        parts[1].contains("merienda", ignoreCase = true) -> "Merienda"
-                        else -> "Desayuno"
-                    }
-                    val estadoCode = parts[2].trim()
-                    estado = when (estadoCode) {
-                        "1" -> PreparacionEstadoManager.ESTADO_EN_PROCESO
-                        "2" -> PreparacionEstadoManager.ESTADO_FINALIZADA
-                        else -> PreparacionEstadoManager.ESTADO_POR_HACER
-                    }
-                    comp = parts.subList(3, parts.size).joinToString(":").trim()
-                } else if (parts.size >= 3) {
-                    // Formato legacy: PAE_COMP:uid:estadoCode:componente
-                    val p1 = parts[1].trim()
-                    val p2 = parts.subList(2, parts.size).joinToString(":").trim()
-                    if (p1 == "0" || p1 == "1" || p1 == "2") {
-                        estado = when (p1) {
-                            "1" -> PreparacionEstadoManager.ESTADO_EN_PROCESO
-                            "2" -> PreparacionEstadoManager.ESTADO_FINALIZADA
-                            else -> PreparacionEstadoManager.ESTADO_POR_HACER
-                        }
-                        comp = p2
-                    } else {
-                        comp = p1
-                        estado = when {
-                            p2.contains("proceso", ignoreCase = true) -> PreparacionEstadoManager.ESTADO_EN_PROCESO
-                            p2.contains("final", ignoreCase = true) -> PreparacionEstadoManager.ESTADO_FINALIZADA
-                            else -> PreparacionEstadoManager.ESTADO_POR_HACER
-                        }
-                    }
-                } else {
-                    continue
-                }
+            for (info in parsedPorClave.values) {
+                val t = info.turno
+                val uid = info.uid
+                val servTurno = info.servTag
+                val estado = info.estado
+                val comp = info.comp
 
                 if (uid > 0 && comp.isNotBlank()) {
                     val obs = t.observaciones ?: ""
@@ -597,21 +672,29 @@ object PreparacionSyncManager {
             if (res.isSuccessful && res.body() != null) {
                 val todosTurnos = res.body()!!
 
-                // 1. Guardar o actualizar plato
+                // 1. Guardar o actualizar plato con aislamiento por sede y fecha compacta (<= 50 chars)
                 val servLimpio = when {
                     jornada.contains("almuerzo", ignoreCase = true) -> "Almuerzo"
                     jornada.contains("merienda", ignoreCase = true) -> "Merienda"
                     else -> "Desayuno"
                 }
-                val tagPlato = "$PREFIX_PLATO${nombreMenu.trim().take(28)}#$servLimpio#${idPlato ?: -1}".take(50)
-                val turnosPlatos = todosTurnos.filter { it.obtenerNombreReal()?.startsWith(PREFIX_PLATO) == true }
-                val existentePlato = turnosPlatos.filter {
-                    val raw = it.obtenerNombreReal()!!.removePrefix(PREFIX_PLATO).split("#")
-                    raw.size > 1 && raw[1].trim().equals(servLimpio, ignoreCase = true)
-                }.maxByOrNull { it.obtenerIdReal() ?: 0 }
-                    ?: turnosPlatos.maxByOrNull { it.obtenerIdReal() ?: 0 }
+                val idSedeGuardado = SedeContratoManager.resolverIdSedeEfectivo(sessionMgr).coerceAtLeast(0)
+                val hoyCompacta = fechaCompactaHoy()
+                val servCode = servicioACodigo(servLimpio)
+                val prefixPlatoV2 = "$PREFIX_PLATO_V2$idSedeGuardado:$hoyCompacta:$servCode:${idPlato ?: -1}#"
+                val maxPlatoLen = (50 - prefixPlatoV2.length).coerceAtLeast(1)
+                val tagPlato = "$prefixPlatoV2${nombreMenu.trim().take(maxPlatoLen)}"
 
-                val idSedeGuardado = SedeContratoManager.resolverIdSedeEfectivo(sessionMgr)
+                val existentePlato = todosTurnos.firstOrNull { t ->
+                    val nom = t.obtenerNombreReal().orEmpty()
+                    if (!nom.startsWith(PREFIX_PLATO_V2)) return@firstOrNull false
+                    val p = nom.removePrefix(PREFIX_PLATO_V2).split(":", limit = 4)
+                    p.size >= 4 &&
+                        (p[0].trim().toIntOrNull() ?: 0) == idSedeGuardado &&
+                        p[1].trim() == hoyCompacta &&
+                        p[2].trim().equals(servCode, ignoreCase = true)
+                }
+
                 val obsSedeTag = if (idSedeGuardado > 0) "[SEDE:$idSedeGuardado]" else ""
                 val idP = existentePlato?.obtenerIdReal()
                 val fechaHoyObs = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
@@ -632,7 +715,7 @@ object PreparacionSyncManager {
                         }
                     }
 
-                    // 2. Limpiar turnos anteriores de este servicio que ya no correspondan y guardar los nuevos EN PARALELO
+                    // 2. Limpiar turnos anteriores de este servicio/sede o días previos de esta sede y guardar los nuevos EN PARALELO
                     val tagsDeseados = mutableSetOf<String>()
                     val asignacionesConUid = asignaciones.map { a ->
                         val uidFinal = if (a.idUsuario > 0) a.idUsuario else {
@@ -651,10 +734,32 @@ object PreparacionSyncManager {
                         uidFinal to a
                     }
 
-                    // Eliminar turnos de este servicio que ya no están en la nueva lista
+                    val sedePorUid = ManipuladorasManager.obtenerManipuladoras()
+                        .filter { it.idUsuario > 0 && (it.idSede ?: 0) > 0 }
+                        .associate { it.idUsuario to (it.idSede ?: 0) }
+                    val uidsEnAsignacion = asignacionesConUid.map { it.first }.toSet()
+
+                    // Eliminar turnos de esta sede+servicio (hoy) o de días anteriores de esta sede
                     val turnosServicioExistentes = todosTurnos.filter { t ->
                         val nom = t.obtenerNombreReal().orEmpty()
-                        nom.startsWith(PREFIX_COMP) && nom.contains(":$servLimpio:")
+                        when {
+                            nom.startsWith(PREFIX_COMP_V2) -> {
+                                val p = nom.removePrefix(PREFIX_COMP_V2).split(":", limit = 6)
+                                if (p.size < 6) return@filter false
+                                val sedeT = p[0].trim().toIntOrNull() ?: 0
+                                val fechaT = p[1].trim()
+                                val servT = p[3].trim()
+                                val mismaSede = (idSedeGuardado <= 0 && sedeT == 0) || sedeT == idSedeGuardado
+                                mismaSede && (fechaT != hoyCompacta || servT.equals(servCode, ignoreCase = true))
+                            }
+                            nom.startsWith(PREFIX_COMP) && nom.contains(":$servLimpio:") -> {
+                                val uidT = nom.removePrefix(PREFIX_COMP).split(":").firstOrNull()?.trim()?.toIntOrNull()
+                                val sedeT = if (uidT != null) sedePorUid[uidT] else null
+                                (uidT != null && uidsEnAsignacion.contains(uidT)) ||
+                                    idSedeGuardado <= 0 || sedeT == null || sedeT == idSedeGuardado
+                            }
+                            else -> false
+                        }
                     }
                     val existentesPorTag = mutableMapOf<String, MutableList<Turno>>()
                     for (ex in turnosServicioExistentes) {
@@ -669,8 +774,8 @@ object PreparacionSyncManager {
                             a.estado.contains("final", ignoreCase = true) -> "2"
                             else -> "0"
                         }
-                        val prefixBase = "$PREFIX_COMP$uidFinal:$servLimpio:$estadoCode:"
-                        val maxCompLen = (50 - prefixBase.length).coerceAtLeast(10)
+                        val prefixBase = "$PREFIX_COMP_V2$idSedeGuardado:$hoyCompacta:$uidFinal:$servCode:$estadoCode:"
+                        val maxCompLen = (50 - prefixBase.length).coerceAtLeast(8)
                         val compLimpio = a.componente.trim().take(maxCompLen)
                         val tagComp = "$prefixBase$compLimpio"
                         tagsDeseados.add(tagComp)
@@ -695,7 +800,8 @@ object PreparacionSyncManager {
                         }
                     }
                 }
-                Log.d(TAG, "Asignaciones ($servLimpio) y plato guardados en paralelo exitosamente en nube")
+                ultimaSyncBackendMs = 0L
+                Log.d(TAG, "Asignaciones ($servLimpio, sede=$idSedeGuardado, fecha=$hoyCompacta) y plato guardados en nube")
                 return@withContext true
             }
             return@withContext false
@@ -1159,20 +1265,48 @@ object PreparacionSyncManager {
     suspend fun guardarAsignacionEnBackend(
         idUsuario: Int,
         componente: String?,
-        estado: String
+        estado: String,
+        idSede: Int = 0
     ): Boolean = withContext(Dispatchers.IO) {
         try {
             if (idUsuario <= 0) return@withContext false
 
             val res = RetrofitClient.apiService.obtenerTurnos()
             if (res.isSuccessful && res.body() != null) {
+                val hoyCompacta = fechaCompactaHoy()
+                val turnosLista = res.body()!!
+                val compNormBuscado = normalizar(componente)
+
+                // Buscar primero en formato V2 (PC:<sede>:<yyMMdd>:<uid>:<serv>:<estado>:<comp>) de hoy y de la sede actual
+                val existenteV2 = turnosLista.filter { t ->
+                    val nom = t.obtenerNombreReal().orEmpty()
+                    if (!nom.startsWith(PREFIX_COMP_V2)) return@filter false
+                    val p = nom.removePrefix(PREFIX_COMP_V2).split(":", limit = 6)
+                    if (p.size < 6) return@filter false
+                    val sedeT = p[0].trim().toIntOrNull() ?: 0
+                    p[1].trim() == hoyCompacta &&
+                        p[2].trim().toIntOrNull() == idUsuario &&
+                        (idSede <= 0 || sedeT == idSede)
+                }.firstOrNull { t ->
+                    if (compNormBuscado.isBlank()) true
+                    else {
+                        val compT = t.obtenerNombreReal()!!.removePrefix(PREFIX_COMP_V2).split(":", limit = 6)[5]
+                        normalizar(compT).startsWith(compNormBuscado.take(15)) || compNormBuscado.startsWith(normalizar(compT))
+                    }
+                }
+
                 val prefixUser = "$PREFIX_COMP$idUsuario:"
-                val existente = res.body()!!.firstOrNull { it.obtenerNombreReal()?.startsWith(prefixUser) == true }
+                val existenteLegacy = if (existenteV2 == null) {
+                    turnosLista.firstOrNull { it.obtenerNombreReal()?.startsWith(prefixUser) == true }
+                } else null
+
+                val existente = existenteV2 ?: existenteLegacy
                 val idT = existente?.obtenerIdReal()
 
                 if (componente.isNullOrBlank()) {
                     if (idT != null) {
                         RetrofitClient.apiService.eliminarTurno(idT)
+                        ultimaSyncBackendMs = 0L
                         Log.d(TAG, "Asignación eliminada de la nube para uid=$idUsuario")
                     }
                     return@withContext true
@@ -1184,14 +1318,24 @@ object PreparacionSyncManager {
                     else -> "0"
                 }
 
-                val compLimpio = componente.trim().take(34)
-                val tag = "$PREFIX_COMP$idUsuario:$estadoCode:$compLimpio"
+                val tag = if (existenteV2 != null) {
+                    val p = existenteV2.obtenerNombreReal()!!.removePrefix(PREFIX_COMP_V2).split(":", limit = 6)
+                    val prefixBase = "$PREFIX_COMP_V2${p[0]}:${p[1]}:${p[2]}:${p[3]}:$estadoCode:"
+                    val maxLen = (50 - prefixBase.length).coerceAtLeast(8)
+                    "$prefixBase${p[5].trim().take(maxLen)}"
+                } else {
+                    val sedeFinal = idSede.coerceAtLeast(0)
+                    val prefixBase = "$PREFIX_COMP_V2$sedeFinal:$hoyCompacta:$idUsuario:D:$estadoCode:"
+                    val maxLen = (50 - prefixBase.length).coerceAtLeast(8)
+                    "$prefixBase${componente.trim().take(maxLen)}"
+                }
 
                 if (idT != null) {
                     RetrofitClient.apiService.patchTurno(idT, mapOf("nombre_turno" to tag))
                 } else {
                     RetrofitClient.apiService.crearTurno(Turno(nombreTurno = tag))
                 }
+                ultimaSyncBackendMs = 0L
                 Log.d(TAG, "Asignación guardada en nube para uid=$idUsuario: $tag")
                 return@withContext true
             }
@@ -1231,8 +1375,9 @@ object PreparacionSyncManager {
                 }
             }
 
+            val idSedeActual = SedeContratoManager.resolverIdSedeEfectivo(sessionMgr).coerceAtLeast(0)
             val comp = componente ?: sessionMgr.getComponenteAsignado(context) ?: "General"
-            return@withContext guardarAsignacionEnBackend(uid, comp, nuevoEstado)
+            return@withContext guardarAsignacionEnBackend(uid, comp, nuevoEstado, idSedeActual)
         } catch (e: Exception) {
             Log.e(TAG, "Error actualizando estado en backend: ${e.message}")
             return@withContext false

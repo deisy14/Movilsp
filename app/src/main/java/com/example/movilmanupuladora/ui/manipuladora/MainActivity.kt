@@ -53,6 +53,12 @@ class MainActivity : AppCompatActivity() {
 
     private val seccionesNombres = listOf("Desayuno", "Almuerzo", "Merienda")
     private var seccionSeleccionada = 0
+    private var asignacionActivaAuto: com.example.movilmanupuladora.utils.PreparacionSyncManager.MiAsignacionItem? = null
+
+    private fun esEstadoFinalizado(estado: String): Boolean =
+        estado.contains("final", ignoreCase = true) ||
+            estado.contains("complet", ignoreCase = true) ||
+            estado.contains("listo", ignoreCase = true)
 
     private var jornadaActualInicio = "MANANA"
 
@@ -231,9 +237,10 @@ class MainActivity : AppCompatActivity() {
 
         val secciones = com.example.movilmanupuladora.utils.SedeContratoManager.obtenerSeccionesActivas(this)
             .ifEmpty { setOf("Desayuno") }
-        binding.btnSeccionDesayuno.visibility = if (secciones.contains("Desayuno")) View.VISIBLE else View.GONE
-        binding.btnSeccionAlmuerzo.visibility = if (secciones.contains("Almuerzo")) View.VISIBLE else View.GONE
-        binding.btnSeccionMerienda.visibility = if (secciones.contains("Merienda")) View.VISIBLE else View.GONE
+        (binding.btnSeccionDesayuno.parent as? View)?.visibility = View.GONE
+        binding.btnSeccionDesayuno.visibility = View.GONE
+        binding.btnSeccionAlmuerzo.visibility = View.GONE
+        binding.btnSeccionMerienda.visibility = View.GONE
 
         val secActual = seccionesNombres.getOrNull(seccionSeleccionada) ?: "Desayuno"
         if (!secciones.contains(secActual)) {
@@ -252,9 +259,10 @@ class MainActivity : AppCompatActivity() {
         val tieneAlmuerzo = secciones.contains("Almuerzo")
         val tieneMerienda = secciones.contains("Merienda")
 
-        binding.btnSeccionDesayuno.visibility = if (tieneDesayuno) View.VISIBLE else View.GONE
-        binding.btnSeccionAlmuerzo.visibility = if (tieneAlmuerzo) View.VISIBLE else View.GONE
-        binding.btnSeccionMerienda.visibility = if (tieneMerienda) View.VISIBLE else View.GONE
+        binding.btnSeccionDesayuno.visibility = View.GONE
+        binding.btnSeccionAlmuerzo.visibility = View.GONE
+        binding.btnSeccionMerienda.visibility = View.GONE
+        (binding.btnSeccionDesayuno.parent as? View)?.visibility = View.GONE
 
         binding.btnSeccionDesayuno.alpha = 1.0f
         binding.btnSeccionDesayuno.isEnabled = tieneDesayuno
@@ -459,13 +467,16 @@ class MainActivity : AppCompatActivity() {
     private fun abrirPreparacionODetalles() {
         val sessionMgr = SessionManager(this)
         val fechaHoy = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-        val nombreSeccion = seccionesNombres[seccionSeleccionada]
+        val activa = asignacionActivaAuto
+        val nombreSeccion = activa?.servicio?.takeIf { it.isNotBlank() } ?: seccionesNombres[seccionSeleccionada]
 
-        val platoDia = sessionMgr.getPlatoDiaServicio(this, fechaHoy, nombreSeccion)
+        val platoDia = activa?.plato?.takeIf { it.isNotBlank() }
+            ?: sessionMgr.getPlatoDiaServicio(this, fechaHoy, nombreSeccion)
             ?: sessionMgr.getPlatoServicio(this, nombreSeccion)
             ?: sessionMgr.getPlatoJefa(this).takeIf { it.isNotBlank() }
 
-        val comp = sessionMgr.getComponenteAsignado(this, nombreSeccion)
+        val comp = activa?.componente?.takeIf { it.isNotBlank() }
+            ?: sessionMgr.getComponenteAsignado(this, nombreSeccion)
 
         val intent = Intent(this, PreparacionActivity::class.java).apply {
             putExtra("nombre_plato", platoDia)
@@ -509,16 +520,46 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // 3. Actualizar información de la sección actualmente seleccionada
-        val nombreSeccion = seccionesNombres[seccionSeleccionada]
+        // 3. Prioridad automática del día: 1° Desayuno -> 2° Almuerzo -> 3° Merienda
+        // Muestra siempre el primer componente pendiente en ese orden; si todos finalizaron, marca Finalizado.
+        val misAsignaciones = com.example.movilmanupuladora.utils.PreparacionSyncManager
+            .obtenerMisAsignaciones(this)
+        val siguientePendiente = misAsignaciones.firstOrNull { !esEstadoFinalizado(it.estado) }
+        val todasFinalizadas = misAsignaciones.isNotEmpty() && siguientePendiente == null
+        asignacionActivaAuto = siguientePendiente
+
+        val itemReferencia = siguientePendiente ?: misAsignaciones.lastOrNull()
+        if (itemReferencia != null) {
+            seccionSeleccionada = when {
+                itemReferencia.servicio.equals("Almuerzo", ignoreCase = true) -> 1
+                itemReferencia.servicio.equals("Merienda", ignoreCase = true) -> 2
+                else -> 0
+            }
+        } else {
+            seccionSeleccionada = when {
+                !platoDes.isNullOrBlank() -> 0
+                !platoAlm.isNullOrBlank() -> 1
+                !platoMer.isNullOrBlank() -> 2
+                else -> 0
+            }
+        }
+
+        val nombreSeccion = itemReferencia?.servicio?.takeIf { it.isNotBlank() } ?: seccionesNombres[seccionSeleccionada]
+        binding.tvHorarioServicio.text = when (seccionSeleccionada) {
+            0 -> "07:00 - 08:15"
+            1 -> "11:30 - 13:00"
+            else -> "09:30 - 10:15"
+        }
         binding.tvTagSeccionSeleccionada.text = "TU COMPONENTE · ${nombreSeccion.uppercase()}"
         binding.tvSeccionSeleccionada.text = nombreSeccion.uppercase()
 
-        val platoActivoRaw = when (seccionSeleccionada) {
-            0 -> platoDes
-            1 -> platoAlm
-            else -> platoMer
-        }?.takeIf { it.isNotBlank() } ?: sessionMgr.getPlatoJefa(this).takeIf { it.isNotBlank() }
+        val platoActivoRaw = itemReferencia?.plato?.takeIf { it.isNotBlank() }
+            ?: when (seccionSeleccionada) {
+                0 -> platoDes
+                1 -> platoAlm
+                else -> platoMer
+            }?.takeIf { it.isNotBlank() }
+            ?: sessionMgr.getPlatoJefa(this).takeIf { it.isNotBlank() }
         val platoActivo = platoActivoRaw?.trim()
             ?.replace(Regex("(?i)^men[uú]\\s*(?:n[°o.]?\\s*)?\\d*\\s*:\\s*"), "")
             ?.trim()
@@ -531,14 +572,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         // 4. Mostrar componente asignado a esta manipuladora o estado correspondiente
-        val componenteJefa = sessionMgr.getComponenteAsignado(this, nombreSeccion)
+        val compVisible = itemReferencia?.componente?.takeIf { it.isNotBlank() }
+            ?: sessionMgr.getComponenteAsignado(this, nombreSeccion)?.takeIf { it.isNotBlank() }
 
         if (platoActivo.isNullOrBlank()) {
             // Caso 1: La jefa aún no ha seleccionado nada del menú
             binding.tvComponenteAsignado.text = "Aún no hay ningún componente asignado"
             binding.tvPlatoSeleccionado.text = "Aún no hay ningún componente asignado"
             binding.tvSubtituloCardAsignadas.text = "Aún no hay ningún componente asignado"
-        } else if (componenteJefa.isNullOrBlank()) {
+        } else if (compVisible.isNullOrBlank()) {
             // Caso 2: La jefa ya eligió menú pero no le asignó componente a ella
             binding.tvComponenteAsignado.text = platoActivo
             binding.tvPlatoSeleccionado.text = "Aún no hay ningún componente asignado"
@@ -546,28 +588,19 @@ class MainActivity : AppCompatActivity() {
         } else {
             // Caso 3: La jefa eligió menú y le asignó componente
             binding.tvComponenteAsignado.text = platoActivo
-            binding.tvPlatoSeleccionado.text = "Tu componente: $componenteJefa"
-            binding.tvSubtituloCardAsignadas.text = "Tu tarea: $componenteJefa · $platoActivo"
+            binding.tvPlatoSeleccionado.text = "Tu componente: $compVisible"
+            binding.tvSubtituloCardAsignadas.text = "Tu tarea: $compVisible · $platoActivo"
         }
 
         val miNombre = sessionMgr.getUserName() ?: "Manipuladora"
         val miCorreo = sessionMgr.getUserEmail() ?: ""
-        val comp = componenteJefa ?: ""
-        val estadoLocal = if (comp.isNotBlank()) {
-            com.example.movilmanupuladora.ui.manipuladora_Jefe.PreparacionEstadoManager.obtenerEstado(this, miNombre, comp, miCorreo)
+        val estadoLocal = if (!compVisible.isNullOrBlank()) {
+            com.example.movilmanupuladora.ui.manipuladora_Jefe.PreparacionEstadoManager.obtenerEstado(this, miNombre, compVisible, miCorreo)
         } else {
             ""
         }
-        val asigSeccion = com.example.movilmanupuladora.utils.PreparacionSyncManager
-            .obtenerMisAsignaciones(this)
-            .firstOrNull { it.servicio.equals(nombreSeccion, true) && (componenteJefa.isNullOrBlank() || it.componente.equals(componenteJefa, true)) }
-        val estadoActual = asigSeccion?.estado ?: estadoLocal
-        val estaFinalizada = estadoActual.contains("final", true) ||
-            estadoActual.contains("complet", true) ||
-            estadoActual.contains("listo", true)
-
-        val compVisible = asigSeccion?.componente?.takeIf { it.isNotBlank() }
-            ?: componenteJefa?.takeIf { it.isNotBlank() }
+        val estadoActual = itemReferencia?.estado ?: estadoLocal
+        val estaFinalizada = todasFinalizadas || esEstadoFinalizado(estadoActual)
 
         if (compVisible == null) {
             binding.tvSubtituloBebida.text = "Aún no hay ningún componente asignado"
@@ -580,7 +613,7 @@ class MainActivity : AppCompatActivity() {
             binding.tvEtapasJornada.text = ""
         } else if (estaFinalizada) {
             binding.tvPlatoSeleccionado.text = "Sin componentes pendientes"
-            binding.tvSubtituloCardAsignadas.text = "Ya completaste tu preparación en esta jornada"
+            binding.tvSubtituloCardAsignadas.text = "Ya completaste tus preparaciones (ver Historial)"
             binding.tvSubtituloBebida.text = "Sin componentes pendientes"
             binding.tvSubtituloRacionesCalculadas.text = ""
             binding.btnVerPreparacion.isEnabled = false
