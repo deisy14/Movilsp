@@ -291,6 +291,29 @@ object SedeContratoManager {
                                         prefs.edit().putInt(KEY_CUPOS, cuposSede).putInt(claveCuposSede, cuposSede).apply()
                                     }
 
+                                    // Guardar cupos por grado y jornada (Mañana / Tarde / Total) para topar la asistencia
+                                    if (sObj.has("grados") && sObj.get("grados").isJsonArray && idEfectivo > 0) {
+                                        val edGrados = prefs.edit()
+                                        var hayDesgloseGrados = false
+                                        for (gElem in sObj.getAsJsonArray("grados")) {
+                                            if (!gElem.isJsonObject) continue
+                                            val gObj = gElem.asJsonObject
+                                            val gNom = leerStringSeguro(gObj, "nombre_grado", "nombre")
+                                            val gKey = normalizarNombreAGradoKey(gNom) ?: continue
+                                            val cTotal = leerIntSeguro(gObj, "cupos_asignados", "cuposAsignados", "cupos")
+                                            val cManana = leerIntSeguro(gObj, "cupos_manana")
+                                            val cTarde = leerIntSeguro(gObj, "cupos_tarde")
+                                            if (cTotal > 0 || cManana > 0 || cTarde > 0) {
+                                                hayDesgloseGrados = true
+                                            }
+                                            edGrados.putInt("cupo_grado_${idEfectivo}_TOTAL_$gKey", cTotal)
+                                            edGrados.putInt("cupo_grado_${idEfectivo}_MANANA_$gKey", if (cManana > 0 || cTarde > 0) cManana else cTotal)
+                                            edGrados.putInt("cupo_grado_${idEfectivo}_TARDE_$gKey", if (cManana > 0 || cTarde > 0) cTarde else cTotal)
+                                        }
+                                        edGrados.putBoolean("cupo_grado_${idEfectivo}_ACTIVO", hayDesgloseGrados)
+                                        edGrados.apply()
+                                    }
+
                                     if (sObj.has("secciones_ids") && sObj.get("secciones_ids").isJsonArray) {
                                         for (sec in sObj.getAsJsonArray("secciones_ids")) {
                                             try {
@@ -635,5 +658,41 @@ object SedeContratoManager {
         if (secciones.contains("Desayuno") || secciones.contains("Almuerzo")) inferidas.add("Mañana")
         if (secciones.contains("Merienda")) inferidas.add("Tarde")
         return inferidas.ifEmpty { setOf("Mañana") }
+    }
+
+    private fun normalizarNombreAGradoKey(nombre: String): String? {
+        val sinTildes = java.text.Normalizer.normalize(nombre, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .lowercase()
+            .trim()
+        return when {
+            sinTildes.contains("preescolar") || sinTildes.contains("transicion") || sinTildes.contains("jardin") -> "jar"
+            sinTildes.contains("primero") || sinTildes == "1" || sinTildes == "1°" -> "p1"
+            sinTildes.contains("segundo") || sinTildes == "2" || sinTildes == "2°" -> "p2"
+            sinTildes.contains("tercero") || sinTildes == "3" || sinTildes == "3°" -> "p3"
+            sinTildes.contains("cuarto") || sinTildes == "4" || sinTildes == "4°" -> "p4"
+            sinTildes.contains("quinto") || sinTildes == "5" || sinTildes == "5°" -> "p5"
+            sinTildes.contains("sexto") || sinTildes == "6" || sinTildes == "6°" -> "s6"
+            sinTildes.contains("septimo") || sinTildes == "7" || sinTildes == "7°" -> "s7"
+            sinTildes.contains("octavo") || sinTildes == "8" || sinTildes == "8°" -> "s8"
+            sinTildes.contains("noveno") || sinTildes == "9" || sinTildes == "9°" -> "s9"
+            sinTildes.contains("decimo") || sinTildes == "10" || sinTildes == "10°" -> "s10"
+            sinTildes.contains("once") || sinTildes.contains("undecimo") || sinTildes == "11" || sinTildes == "11°" -> "s11"
+            else -> null
+        }
+    }
+
+    /**
+     * Retorna el tope máximo de cupos autorizado por el contrato para un grado y jornada
+     * en la sede indicada, o null si la sede aún no tiene distribución por grados configurada.
+     */
+    fun obtenerTopeCupoGrado(context: Context, idSede: Int, jornada: String, gradoKey: String): Int? {
+        if (idSede <= 0) return null
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("cupo_grado_${idSede}_ACTIVO", false)) return null
+        val jTag = if (jornada.contains("tard", ignoreCase = true)) "TARDE" else "MANANA"
+        val clave = "cupo_grado_${idSede}_${jTag}_$gradoKey"
+        if (!prefs.contains(clave)) return null
+        return prefs.getInt(clave, 0)
     }
 }

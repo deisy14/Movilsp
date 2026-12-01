@@ -446,6 +446,39 @@ class AsistenciaJefaActivity : AppCompatActivity() {
         edtS10.setText(detalle["s10"].orEmpty())
         edtS11.setText(detalle["s11"].orEmpty())
 
+        // Ocultar e inhabilitar los grados que tengan 0 cupos en el contrato para esta sede y jornada
+        val idSedeContrato = com.example.movilmanupuladora.utils.SedeContratoManager
+            .resolverIdSedeEfectivo(SessionManager(this))
+        val camposPrimaria = listOf(
+            "jar" to edtJardin, "p1" to edtP1, "p2" to edtP2,
+            "p3" to edtP3, "p4" to edtP4, "p5" to edtP5
+        )
+        val camposSecundaria = listOf(
+            "s6" to edtS6, "s7" to edtS7, "s8" to edtS8,
+            "s9" to edtS9, "s10" to edtS10, "s11" to edtS11
+        )
+        fun aplicarVisibilidadPorCupo(campos: List<Pair<String, EditText>>): Boolean {
+            var algunoVisible = false
+            for ((clave, edt) in campos) {
+                val tope = com.example.movilmanupuladora.utils.SedeContratoManager
+                    .obtenerTopeCupoGrado(this, idSedeContrato, jornadaActual, clave)
+                val habilitado = tope == null || tope > 0
+                (edt.parent as? View)?.visibility = if (habilitado) View.VISIBLE else View.GONE
+                edt.isEnabled = habilitado
+                if (!habilitado) {
+                    edt.setText("")
+                } else {
+                    algunoVisible = true
+                    if (tope != null) {
+                        edt.hint = "Máx $tope"
+                    }
+                }
+            }
+            return algunoVisible
+        }
+        if (!aplicarVisibilidadPorCupo(camposPrimaria)) layoutPrimaria.visibility = View.GONE
+        if (!aplicarVisibilidadPorCupo(camposSecundaria)) layoutSecundaria.visibility = View.GONE
+
         fun recalcularCalculosModal() {
             val jar = edtJardin.text.toString().trim().toIntOrNull() ?: 0
             val p1 = edtP1.text.toString().trim().toIntOrNull() ?: 0
@@ -545,6 +578,32 @@ class AsistenciaJefaActivity : AppCompatActivity() {
                 "jar" to jar, "p1" to p1, "p2" to p2, "p3" to p3, "p4" to p4, "p5" to p5,
                 "s6" to s6, "s7" to s7, "s8" to s8, "s9" to s9, "s10" to s10, "s11" to s11
             )
+
+            // Validar que ningún grado supere el tope autorizado en el contrato para esta sede y jornada
+            val idSedeAct = com.example.movilmanupuladora.utils.SedeContratoManager
+                .resolverIdSedeEfectivo(SessionManager(this))
+            val etiquetasGrado = mapOf(
+                "jar" to "Preescolar / Transición", "p1" to "Primero", "p2" to "Segundo",
+                "p3" to "Tercero", "p4" to "Cuarto", "p5" to "Quinto",
+                "s6" to "Sexto", "s7" to "Séptimo", "s8" to "Octavo",
+                "s9" to "Noveno", "s10" to "Décimo", "s11" to "Once"
+            )
+            val excedidos = mutableListOf<String>()
+            for ((clave, cant) in detalleInt) {
+                val tope = com.example.movilmanupuladora.utils.SedeContratoManager
+                    .obtenerTopeCupoGrado(this, idSedeAct, jornadaActual, clave)
+                if (tope != null && cant > tope) {
+                    excedidos.add("${etiquetasGrado[clave] ?: clave}: ingresaste $cant y el contrato autoriza máximo $tope")
+                }
+            }
+            if (excedidos.isNotEmpty()) {
+                AlertDialog.Builder(this)
+                    .setTitle("Supera los cupos del contrato (${obtenerNombreJornada()})")
+                    .setMessage("No puedes registrar más niños de los autorizados por grado:\n\n• " + excedidos.joinToString("\n• "))
+                    .setPositiveButton("Corregir", null)
+                    .show()
+                return@setOnClickListener
+            }
 
             if (total == 0) {
                 AlertDialog.Builder(this)
