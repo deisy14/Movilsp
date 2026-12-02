@@ -121,7 +121,11 @@ class PreparacionActivity : AppCompatActivity() {
 
         val imgIntent = intent.getIntExtra("id_imagen", -1)
         val imgRes = if (imgIntent > 0) imgIntent else com.example.movilmanupuladora.ui.manipuladora_Jefe.InicioJefaActivity.obtenerImagenPlatoPorNombre(nombrePlatoActual)
-        binding.imgPlatoPreparacion.setImageResource(imgRes)
+        com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(
+            binding.imgPlatoPreparacion,
+            sessionMgr.getPlatoImagenUrlCache(this, nombrePlatoActual),
+            imgRes
+        )
 
         cargarPasosDesdeBackend()
     }
@@ -243,48 +247,102 @@ class PreparacionActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val (resPlatos, response) = coroutineScope {
-                    val pDef = if (idPlatoLocal <= 0 && nombrePlatoActual.isNotBlank()) {
+                    val pDef = if (nombrePlatoActual.isNotBlank()) {
                         async { runCatching { RetrofitClient.apiService.obtenerPlatos() }.getOrNull() }
                     } else null
                     val sDef = async { runCatching { RetrofitClient.apiService.obtenerPasosPreparacion() }.getOrNull() }
                     Pair(pDef?.await(), sDef.await())
                 }
 
-                if (idPlatoLocal <= 0 && resPlatos != null && resPlatos.isSuccessful && !resPlatos.body().isNullOrEmpty()) {
-                    val buscado = nombrePlatoActual.lowercase().trim()
-                    val match = resPlatos.body()!!.firstOrNull { p ->
-                        val nom = (p.nombrePlato ?: "").lowercase()
-                            .replace(Regex("^men[uú]\\s*(?:n[°o.]?\\s*)?\\d*\\s*:\\s*"), "")
-                            .trim()
-                        nom == buscado || nom.contains(buscado) || buscado.contains(nom)
+                val buscado = normalizarTexto(SessionManager.limpiarPrefijoMenu(nombrePlatoActual))
+                val platoMatch = if (resPlatos != null && resPlatos.isSuccessful && !resPlatos.body().isNullOrEmpty()) {
+                    resPlatos.body()!!.firstOrNull { p ->
+                        val nom = normalizarTexto(SessionManager.limpiarPrefijoMenu(p.nombrePlato.orEmpty()))
+                        (idPlatoLocal > 0 && p.idPlato == idPlatoLocal) ||
+                            (buscado.isNotBlank() && nom.isNotBlank() && (nom == buscado || nom.contains(buscado) || buscado.contains(nom)))
                     }
-                    if (match != null) {
-                        idPlatoLocal = match.idPlato
-                    }
+                } else null
+
+                if (idPlatoLocal <= 0 && platoMatch != null) {
+                    idPlatoLocal = platoMatch.idPlato
                 }
 
-                if (response != null && response.isSuccessful && !response.body().isNullOrEmpty()) {
-                    val todosPasos = response.body()!!
-                    val pasosPlato = (if (idPlatoLocal > 0) {
-                        todosPasos.filter { it.idPlato == idPlatoLocal }
-                    } else {
-                        emptyList()
-                    }).sortedBy { it.numeroPaso.trim().toIntOrNull() ?: 999 }
-
-                    val compBuscado = normalizarTexto(componenteAsignado.orEmpty())
-                    val pasosFiltrados = if (compBuscado.isNotEmpty()) {
-                        val coincidentes = pasosPlato.filter { paso ->
-                            val compPaso = normalizarTexto(extraerComponenteDePaso(paso).orEmpty())
-                            compPaso.isNotEmpty() && (compPaso == compBuscado || compPaso.contains(compBuscado) || compBuscado.contains(compPaso))
-                        }
-                        coincidentes.ifEmpty { pasosPlato }
-                    } else {
-                        pasosPlato
-                    }
-                    mostrarPasos(pasosFiltrados)
+                var pasosPlato: List<pasos_preparacion> = if (response != null && response.isSuccessful && !response.body().isNullOrEmpty() && idPlatoLocal > 0) {
+                    response.body()!!
+                        .filter { it.idPlato == idPlatoLocal }
+                        .sortedBy { it.numeroPaso.trim().toIntOrNull() ?: 999 }
                 } else {
-                    mostrarPasos(emptyList())
+                    emptyList()
                 }
+
+                // Respaldo 1: pasos embebidos en PlatoResponse
+                if (pasosPlato.isEmpty() && platoMatch != null && !platoMatch.pasosPreparacion.isNullOrEmpty()) {
+                    pasosPlato = platoMatch.pasosPreparacion
+                        .filter { !it.descripcionPaso.isNullOrBlank() }
+                        .sortedBy { it.numeroPaso?.trim()?.toIntOrNull() ?: 999 }
+                        .mapIndexed { idx, p ->
+                            pasos_preparacion(
+                                idPlato = platoMatch.idPlato,
+                                componente = p.componente,
+                                numeroPaso = p.numeroPaso ?: (idx + 1).toString(),
+                                descripcionPaso = p.descripcionPaso.orEmpty()
+                            )
+                        }
+                }
+
+                // Respaldo 2: receta sugerida por la IA (/api/sugerencias-recetas/)
+                if (pasosPlato.isEmpty() && buscado.isNotBlank()) {
+                    val sm = SessionManager(this@PreparacionActivity)
+                    val idSede = com.example.movilmanupuladora.utils.SedeContratoManager
+                        .resolverIdSedeEfectivo(sm)
+                        .takeIf { it > 0 } ?: sm.getSedeId().takeIf { it > 0 } ?: 1
+                    val fechaHoy = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+                        .format(java.util.Date())
+                    val ninosReales = com.example.movilmanupuladora.ui.manipuladora_Jefe.AsistenciaManager
+                        .obtenerTotalFecha(this@PreparacionActivity, fechaHoy)
+                        .takeIf { it > 0 } ?: 1
+                    val seccionesAProbar = listOf(1, 2, 3)
+                    for (sec in seccionesAProbar) {
+                        val sugRes = runCatching {
+                            RetrofitClient.apiService.sugerirRecetas(
+                                com.example.movilmanupuladora.data.model.SugerenciasRecetasRequest(
+                                    idSede = idSede,
+                                    ninosPresentes = ninosReales,
+                                    idSeccion = sec
+                                )
+                            )
+                        }.getOrNull()
+                        val sugerencias = sugRes?.body()?.sugerenciasIaEstructuradas.orEmpty()
+                        val sugMatch = sugerencias.firstOrNull { s ->
+                            val sNom = normalizarTexto(SessionManager.limpiarPrefijoMenu(s.nombrePlato))
+                            sNom.isNotBlank() && (sNom == buscado || sNom.contains(buscado) || buscado.contains(sNom))
+                        }
+                        val pasosIA = sugMatch?.pasos.orEmpty().filter { it.isNotBlank() }
+                        if (pasosIA.isNotEmpty()) {
+                            pasosPlato = pasosIA.mapIndexed { idx, txt ->
+                                pasos_preparacion(
+                                    idPlato = idPlatoLocal.coerceAtLeast(0),
+                                    componente = componenteAsignado,
+                                    numeroPaso = (idx + 1).toString(),
+                                    descripcionPaso = txt.trim()
+                                )
+                            }
+                            break
+                        }
+                    }
+                }
+
+                val compBuscado = normalizarTexto(componenteAsignado.orEmpty())
+                val pasosFiltrados = if (compBuscado.isNotEmpty()) {
+                    val coincidentes = pasosPlato.filter { paso ->
+                        val compPaso = normalizarTexto(extraerComponenteDePaso(paso).orEmpty())
+                        compPaso.isNotEmpty() && (compPaso == compBuscado || compPaso.contains(compBuscado) || compBuscado.contains(compPaso))
+                    }
+                    coincidentes.ifEmpty { pasosPlato }
+                } else {
+                    pasosPlato
+                }
+                mostrarPasos(pasosFiltrados)
             } catch (e: Exception) {
                 mostrarPasos(emptyList())
             } finally {

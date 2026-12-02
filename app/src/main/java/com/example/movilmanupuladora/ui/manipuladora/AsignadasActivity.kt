@@ -155,6 +155,15 @@ class AsignadasActivity : AppCompatActivity() {
         if (pendientes.isEmpty()) {
             binding.contenedorTarjetasAsignadas.visibility = View.GONE
             binding.tvSinComponentesPendientes.visibility = View.VISIBLE
+            if (misAsignaciones.isNotEmpty() && finalizadas.isNotEmpty()) {
+                binding.tvSinComponentesPendientes.text = "✨ ¡Todo listo por hoy!\nSin platos asignados pendientes ✓"
+                binding.tvSinComponentesPendientes.setTextColor(android.graphics.Color.parseColor("#1B5E20"))
+                binding.tvSinComponentesPendientes.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#E8F5E9"))
+            } else {
+                binding.tvSinComponentesPendientes.text = "Aún no hay ningún plato o componente asignado"
+                binding.tvSinComponentesPendientes.setTextColor(android.graphics.Color.parseColor("#64748B"))
+                binding.tvSinComponentesPendientes.backgroundTintList = null
+            }
         } else {
             binding.contenedorTarjetasAsignadas.visibility = View.VISIBLE
             binding.tvSinComponentesPendientes.visibility = View.GONE
@@ -257,7 +266,12 @@ class AsignadasActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT
             )
             scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-            setImageResource(InicioJefaActivity.obtenerImagenPlatoPorNombre(platoLimpio))
+            val platoRaw = asig.plato.takeIf { it.isNotBlank() } ?: platoLimpio
+            com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(
+                this,
+                sessionMgr.getPlatoImagenUrlCache(this@AsignadasActivity, platoRaw),
+                InicioJefaActivity.obtenerImagenPlatoPorNombre(platoLimpio)
+            )
         }
         imgBorder.addView(img)
         midRow.addView(infoCol)

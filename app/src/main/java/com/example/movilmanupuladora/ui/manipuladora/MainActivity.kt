@@ -506,19 +506,25 @@ class MainActivity : AppCompatActivity() {
         val platoMer = sessionMgr.getPlatoDiaServicio(this, fechaHoy, "Merienda")
             ?: sessionMgr.getPlatoServicio(this, "Merienda")
 
-        // 2. Asignar imágenes circulares correspondientes a cada sector de la ruleta si existen
+        // 2. Asignar imágenes correspondientes a cada sector de la ruleta si existen (priorizando imagen IA/URL si existe)
         if (!platoDes.isNullOrBlank()) {
-            binding.imgRuletaDesayuno.setImageResource(
+            com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(
+                binding.imgRuletaDesayuno,
+                sessionMgr.getPlatoImagenUrlCache(this, platoDes),
                 InicioJefaActivity.obtenerImagenPlatoPorNombre(platoDes)
             )
         }
         if (!platoAlm.isNullOrBlank()) {
-            binding.imgRuletaAlmuerzo.setImageResource(
+            com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(
+                binding.imgRuletaAlmuerzo,
+                sessionMgr.getPlatoImagenUrlCache(this, platoAlm),
                 InicioJefaActivity.obtenerImagenPlatoPorNombre(platoAlm)
             )
         }
         if (!platoMer.isNullOrBlank()) {
-            binding.imgRuletaMerienda.setImageResource(
+            com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(
+                binding.imgRuletaMerienda,
+                sessionMgr.getPlatoImagenUrlCache(this, platoMer),
                 InicioJefaActivity.obtenerImagenPlatoPorNombre(platoMer)
             )
         }
@@ -569,7 +575,9 @@ class MainActivity : AppCompatActivity() {
             ?.ifBlank { platoActivoRaw.trim() }
 
         if (!platoActivo.isNullOrBlank()) {
-            binding.imgPlatoMain.setImageResource(
+            com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(
+                binding.imgPlatoMain,
+                sessionMgr.getPlatoImagenUrlCache(this, platoActivo),
                 InicioJefaActivity.obtenerImagenPlatoPorNombre(platoActivo)
             )
         }
@@ -616,12 +624,13 @@ class MainActivity : AppCompatActivity() {
             binding.cardPlatoMain.isEnabled = false
             binding.tvEtapasJornada.text = ""
         } else if (estaFinalizada) {
-            binding.tvPlatoSeleccionado.text = "Sin componentes pendientes"
-            binding.tvSubtituloCardAsignadas.text = "Ya completaste tus preparaciones (ver Historial)"
-            binding.tvSubtituloBebida.text = "Sin componentes pendientes"
+            binding.tvComponenteAsignado.text = "¡Todo listo por hoy!"
+            binding.tvPlatoSeleccionado.text = "Sin platos asignados pendientes"
+            binding.tvSubtituloCardAsignadas.text = "¡Excelente trabajo! Ya completaste tus platos asignados ✓"
+            binding.tvSubtituloBebida.text = "Sin platos asignados pendientes"
             binding.tvSubtituloRacionesCalculadas.text = ""
             binding.btnVerPreparacion.isEnabled = false
-            binding.btnVerPreparacion.text = "Preparación finalizada ✓"
+            binding.btnVerPreparacion.text = "¡Platos finalizados! ✓"
             binding.btnVerPreparacion.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFE6EDE2.toInt())
             binding.btnVerPreparacion.setTextColor(0xFF2B5424.toInt())
             binding.cardPlatoMain.isEnabled = false
@@ -737,43 +746,51 @@ class MainActivity : AppCompatActivity() {
                     .takeIf { it > 0 } ?: sm.getSedeId()
                 val sedeNomNorm = sm.getSedeNombre()?.trim()?.lowercase().orEmpty()
 
-                val (asistenciasRes, usuariosRes) = coroutineScope {
+                val (asistenciasRes, usuariosRes, gradosRes) = coroutineScope {
                     val aDef = async { asistenciaRepository.obtenerAsistencias() }
                     val uDef = async { runCatching { RetrofitClient.apiService.obtenerUsuarios() }.getOrNull() }
-                    Pair(aDef.await(), uDef.await())
+                    val gDef = async { runCatching { RetrofitClient.apiService.obtenerGrados() }.getOrNull() }
+                    Triple(aDef.await(), uDef.await(), gDef.await())
                 }
 
                 if (asistenciasRes.isSuccessful && asistenciasRes.body() != null) {
                     val todas = asistenciasRes.body()!!
                     val fechaHoy = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
 
-                    // Identificar los usuarios pertenecientes a la sede actual (incluyendo su Jefa)
-                    val idsUsuariosSede: Set<Int> = if (usuariosRes != null && usuariosRes.isSuccessful && usuariosRes.body() != null) {
-                        usuariosRes.body()!!
-                            .filter { u ->
-                                val rolNom = u.nombreRol?.lowercase().orEmpty()
-                                val esAdmin = rolNom.contains("admin") || u.rol == 1 || u.rol == 2
-                                if (esAdmin) return@filter false
-                                (idSedeActual > 0 && u.idSede == idSedeActual) ||
-                                    (sedeNomNorm.isNotBlank() && u.sedeNombre?.trim()?.equals(sedeNomNorm, ignoreCase = true) == true)
+                    // Identificar los usuarios pertenecientes a la sede actual vs otras sedes (incluyendo la Jefa)
+                    val idsUsuariosSede = mutableSetOf<Int>()
+                    val idsUsuariosOtraSede = mutableSetOf<Int>()
+                    if (usuariosRes != null && usuariosRes.isSuccessful && usuariosRes.body() != null) {
+                        for (u in usuariosRes.body()!!) {
+                            val uid = u.idUsuario?.takeIf { it > 0 } ?: continue
+                            val rolNom = u.nombreRol?.lowercase().orEmpty()
+                            val esAdmin = rolNom.contains("admin")
+                            if (esAdmin) continue
+                            val uSedeNom = u.sedeNombre?.trim()?.lowercase().orEmpty()
+                            val coincideSede = (idSedeActual > 0 && u.idSede == idSedeActual) ||
+                                (sedeNomNorm.isNotBlank() && uSedeNom.isNotBlank() &&
+                                    (uSedeNom == sedeNomNorm || uSedeNom.contains(sedeNomNorm) || sedeNomNorm.contains(uSedeNom)))
+                            val otraSede = (idSedeActual > 0 && u.idSede != null && u.idSede > 0 && u.idSede != idSedeActual) ||
+                                (sedeNomNorm.isNotBlank() && uSedeNom.isNotBlank() && !coincideSede)
+                            if (coincideSede) {
+                                idsUsuariosSede.add(uid)
+                            } else if (otraSede) {
+                                idsUsuariosOtraSede.add(uid)
                             }
-                            .mapNotNull { it.idUsuario?.takeIf { id -> id > 0 } }
-                            .toSet()
-                    } else {
-                        emptySet()
+                        }
                     }
 
-                    // Filtrar registros de HOY pertenecientes a esta sede (el backend ya aísla por sede;
-                    // si /usuarios/ fue accesible, reforzamos además con los usuarios de la sede).
+                    // Filtrar registros de HOY pertenecientes a esta sede (o sin sede explícita diferente)
                     val registrosFecha = todas.filter { reg ->
                         val f = reg.fecha.trim()
                         val esHoy = f.startsWith(fechaHoy) || f.replace("-0", "-").startsWith(fechaHoy.replace("-0", "-"))
                         if (!esHoy) return@filter false
                         val regUid = reg.idUsuarioManipuladora ?: reg.usuarioManipuladora
-                        if (idsUsuariosSede.isNotEmpty() && regUid != null) {
-                            regUid in idsUsuariosSede
-                        } else {
-                            true
+                        when {
+                            regUid == null -> true
+                            idsUsuariosSede.isNotEmpty() && regUid in idsUsuariosSede -> true
+                            regUid in idsUsuariosOtraSede -> false
+                            else -> true
                         }
                     }
 
@@ -781,7 +798,16 @@ class MainActivity : AppCompatActivity() {
                         .groupBy { it.obtenerIdGradoReal() }
                         .mapValues { (_, items) -> items.maxByOrNull { it.obtenerIdReal() ?: 0 }!!.ninosPresentes }
 
-                    val idsSecundaria = setOf(11, 21, 22, 23, 24, 25)
+                    val idsSecundariaBackend = if (gradosRes != null && gradosRes.isSuccessful && !gradosRes.body().isNullOrEmpty()) {
+                        gradosRes.body()!!.filter { g ->
+                            val nom = g.obtenerNombreReal().lowercase()
+                            nom.contains("secund") || nom.contains("sexto") || nom.contains("séptimo") ||
+                                nom.contains("septimo") || nom.contains("octavo") || nom.contains("noveno") ||
+                                nom.contains("décimo") || nom.contains("decimo") || nom.contains("once") ||
+                                Regex("\\b(6|7|8|9|10|11)\\b").containsMatchIn(nom)
+                        }.mapNotNull { it.obtenerIdReal().takeIf { id -> id > 0 } }.toSet()
+                    } else emptySet()
+                    val idsSecundaria = idsSecundariaBackend.ifEmpty { setOf(11, 21, 22, 23, 24, 25) }
                     var totalPrimaria = 0
                     var totalSecundaria = 0
                     for ((gid, cant) in porGrado) {

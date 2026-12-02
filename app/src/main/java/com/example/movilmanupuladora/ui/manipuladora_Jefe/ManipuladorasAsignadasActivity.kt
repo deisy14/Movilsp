@@ -438,6 +438,12 @@ class ManipuladorasAsignadasActivity : AppCompatActivity() {
                         nombreMenu,
                         componente
                     )
+                    if (!componente.isNullOrBlank()) {
+                        com.example.movilmanupuladora.utils.PreparacionSyncManager.verificarYNotificarPlatoFinalizado(
+                            this@ManipuladorasAsignadasActivity,
+                            componente
+                        )
+                    }
                 }
             }
 

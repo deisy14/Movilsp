@@ -635,6 +635,42 @@ object PreparacionSyncManager {
                 ultimoEquipoSyncSede = equipoSyncSede.toList()
                 com.example.movilmanupuladora.ui.manipuladora.NotificacionesManipuladoraManager
                     .evaluarEventosDesdeSincronizacion(context, equipoSyncSede)
+
+                val rolJefa = sessionMgr.getUserRole()?.lowercase().orEmpty()
+                if (rolJefa.contains("jefa") || rolJefa.contains("jefe")) {
+                    val fechaHoyFin = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+                    val prefsFin = context.getSharedPreferences("PLATO_FINALIZADO_PREFS", Context.MODE_PRIVATE)
+                    val porServicio = equipoSyncSede
+                        .filter { it.componente.isNotBlank() && !it.componente.equals("Sin asignar", ignoreCase = true) }
+                        .groupBy { it.servicio.ifBlank { "Desayuno" } }
+                    for ((serv, itemsServ) in porServicio) {
+                        if (itemsServ.isNotEmpty() && itemsServ.all { it.estado.contains("finaliz", ignoreCase = true) }) {
+                            val platoServ = itemsServ.firstOrNull { it.plato.isNotBlank() }?.plato
+                                ?: sessionMgr.getPlatoServicio(context, serv)?.takeIf { it.isNotBlank() }
+                                ?: sessionMgr.getPlatoJefa(context).takeIf { it.isNotBlank() }
+                                ?: "Menú del día"
+                            val sedeNom = sessionMgr.getSedeNombre()?.takeIf { it.isNotBlank() } ?: "Sede"
+                            val claveLocalNotif = "plato_fin_jefa_local_${idSedeActual}_${fechaHoyFin}_${serv.lowercase()}"
+                            if (!prefsFin.getBoolean(claveLocalNotif, false)) {
+                                com.example.movilmanupuladora.ui.manipuladora_Jefe.NotificacionesJefaManager.agregarNotificacionSede(
+                                    context = context,
+                                    titulo = "Plato finalizado - $serv ($sedeNom)",
+                                    mensaje = "Todos los componentes del plato \"$platoServ\" ($serv) han sido finalizados.",
+                                    categoria = "Preparaciones"
+                                )
+                                prefsFin.edit().putBoolean(claveLocalNotif, true).apply()
+                            }
+                            val claveFin = "plato_fin_notif_${idSedeActual}_${fechaHoyFin}_${serv.lowercase()}"
+                            if (!prefsFin.getBoolean(claveFin, false)) {
+                                verificarYNotificarPlatoFinalizado(
+                                    context = context,
+                                    componente = itemsServ.first().componente,
+                                    sincronizarAntes = false
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // 3. Asistencia de estudiantes compartida en tiempo real (SOLO de la fecha actual, sin arrastrar días anteriores)
@@ -645,42 +681,64 @@ object PreparacionSyncManager {
                 asigPrefsSync.edit().putBoolean(claveCleanAsist, true).apply()
             }
 
-            // Sincronizar asistencia de HOY exclusivamente desde /api/asistencia-diaria/ filtrada por la Jefa de esta sede
+            // Sincronizar asistencia de HOY desde /api/asistencia-diaria/ (incluyendo registros de la Jefa de esta sede)
             try {
                 val resAsist = RetrofitClient.apiService.obtenerAsistenciaDiaria()
                 if (resAsist.isSuccessful && resAsist.body() != null) {
                     val userIdActual = sessionMgr.getUserId()
                     val rolNorm = sessionMgr.getUserRole()?.lowercase().orEmpty()
-                    val idsJefasSede: Set<Int> = if (rolNorm.contains("jefa") || rolNorm.contains("jefe")) {
-                        if (userIdActual > 0) setOf(userIdActual) else emptySet()
+                    val idsUsuariosSede = mutableSetOf<Int>()
+                    val idsUsuariosOtraSede = mutableSetOf<Int>()
+
+                    if (rolNorm.contains("jefa") || rolNorm.contains("jefe")) {
+                        if (userIdActual > 0) idsUsuariosSede.add(userIdActual)
                     } else {
                         val sedeNomNorm = sessionMgr.getSedeNombre()?.trim()?.lowercase().orEmpty()
-                        val deManip = listaManip
-                            .filter { m ->
-                                (idSedeActual > 0 && m.idSede == idSedeActual) ||
-                                    (sedeNomNorm.isNotBlank() && m.sedeNombre?.trim()?.equals(sedeNomNorm, ignoreCase = true) == true)
+                        for (m in listaManip) {
+                            val mid = m.idUsuario.takeIf { it > 0 } ?: m.id.takeIf { it > 0 } ?: continue
+                            val mIdSede = m.idSede
+                            val mSedeNom = m.sedeNombre?.trim()?.lowercase().orEmpty()
+                            val coincide = (idSedeActual > 0 && mIdSede == idSedeActual) ||
+                                (sedeNomNorm.isNotBlank() && mSedeNom.isNotBlank() &&
+                                    (mSedeNom == sedeNomNorm || mSedeNom.contains(sedeNomNorm) || sedeNomNorm.contains(mSedeNom)))
+                            val otra = (idSedeActual > 0 && mIdSede != null && mIdSede > 0 && mIdSede != idSedeActual) ||
+                                (sedeNomNorm.isNotBlank() && mSedeNom.isNotBlank() && !coincide)
+                            if (coincide) idsUsuariosSede.add(mid) else if (otra) idsUsuariosOtraSede.add(mid)
+                        }
+
+                        val uRes = runCatching { RetrofitClient.apiService.obtenerUsuarios() }.getOrNull()
+                        if (uRes != null && uRes.isSuccessful && uRes.body() != null) {
+                            for (u in uRes.body()!!) {
+                                val uid = u.idUsuario?.takeIf { it > 0 } ?: continue
+                                val uRolNom = u.nombreRol?.lowercase().orEmpty()
+                                if (uRolNom.contains("admin")) continue
+                                val uSedeNom = u.sedeNombre?.trim()?.lowercase().orEmpty()
+                                val coincide = (idSedeActual > 0 && u.idSede == idSedeActual) ||
+                                    (sedeNomNorm.isNotBlank() && uSedeNom.isNotBlank() &&
+                                        (uSedeNom == sedeNomNorm || uSedeNom.contains(sedeNomNorm) || sedeNomNorm.contains(uSedeNom)))
+                                val otra = (idSedeActual > 0 && u.idSede != null && u.idSede > 0 && u.idSede != idSedeActual) ||
+                                    (sedeNomNorm.isNotBlank() && uSedeNom.isNotBlank() && !coincide)
+                                if (coincide) {
+                                    idsUsuariosSede.add(uid)
+                                    idsUsuariosOtraSede.remove(uid)
+                                } else if (otra && uid !in idsUsuariosSede) {
+                                    idsUsuariosOtraSede.add(uid)
+                                }
                             }
-                            .mapNotNull { it.idUsuario.takeIf { id -> id > 0 } ?: it.id.takeIf { id -> id > 0 } }
-                            .toSet()
-                        if (deManip.isNotEmpty()) {
-                            deManip
-                        } else {
-                            val uRes = runCatching { RetrofitClient.apiService.obtenerUsuarios() }.getOrNull()
-                            if (uRes != null && uRes.isSuccessful && uRes.body() != null) {
-                                uRes.body()!!
-                                    .filter { u ->
-                                        (idSedeActual > 0 && u.idSede == idSedeActual) ||
-                                            (sedeNomNorm.isNotBlank() && u.sedeNombre?.trim()?.equals(sedeNomNorm, ignoreCase = true) == true)
-                                    }
-                                    .mapNotNull { it.idUsuario?.takeIf { id -> id > 0 } }
-                                    .toSet()
-                            } else emptySet()
                         }
                     }
+
                     val registrosHoy = resAsist.body()!!.filter { reg ->
-                        if (!reg.fecha.trim().startsWith(fechaHoy)) return@filter false
-                        val regUid = reg.idUsuarioManipuladora ?: reg.usuarioManipuladora ?: return@filter false
-                        idsJefasSede.isNotEmpty() && regUid in idsJefasSede
+                        val f = reg.fecha.trim()
+                        val esHoy = f.startsWith(fechaHoy) || f.replace("-0", "-").startsWith(fechaHoy.replace("-0", "-"))
+                        if (!esHoy) return@filter false
+                        val regUid = reg.idUsuarioManipuladora ?: reg.usuarioManipuladora
+                        when {
+                            regUid == null -> true
+                            idsUsuariosSede.isNotEmpty() && regUid in idsUsuariosSede -> true
+                            regUid in idsUsuariosOtraSede -> false
+                            else -> !(rolNorm.contains("jefa") || rolNorm.contains("jefe"))
+                        }
                     }
                     val ultimosHoy = registrosHoy
                         .groupBy { it.obtenerIdGradoReal() }
@@ -700,7 +758,7 @@ object PreparacionSyncManager {
                             ultimosHoy.mapValues { it.value.ninosPresentes }
                         )
                         Log.d(TAG, "Asistencia de hoy sincronizada desde /api/asistencia-diaria/ (sede=$idSedeActual): Prim=$primHoy, Sec=$secHoy")
-                    } else {
+                    } else if (idsUsuariosSede.isNotEmpty()) {
                         // El backend confirmó que hoy no hay asistencia para este usuario/sede.
                         AsistenciaManager.limpiarFecha(context, fechaHoy)
                         Log.d(TAG, "Asistencia de hoy sincronizada en cero (sede=$idSedeActual)")
@@ -1623,16 +1681,26 @@ object PreparacionSyncManager {
         }
     }
 
-    private suspend fun verificarYNotificarPlatoFinalizado(context: Context, componente: String) {
+    suspend fun verificarYNotificarPlatoFinalizado(
+        context: Context,
+        componente: String,
+        sincronizarAntes: Boolean = true
+    ) {
         try {
-            sincronizarDesdeBackend(context, forzar = true)
+            if (sincronizarAntes) {
+                sincronizarDesdeBackend(context, forzar = true)
+            }
             val equipo = ultimoEquipoSyncSede
             if (equipo.isEmpty()) return
 
             val compNorm = normalizar(componente)
             val itemActual = equipo.firstOrNull { normalizar(it.componente) == compNorm }
             val servicio = itemActual?.servicio?.takeIf { it.isNotBlank() } ?: "Desayuno"
-            val delServicio = equipo.filter { it.servicio.equals(servicio, ignoreCase = true) }
+            val delServicio = equipo.filter {
+                it.servicio.equals(servicio, ignoreCase = true) &&
+                    it.componente.isNotBlank() &&
+                    !it.componente.equals("Sin asignar", ignoreCase = true)
+            }
             if (delServicio.isEmpty()) return
 
             val todosFinalizados = delServicio.all {
@@ -1648,19 +1716,47 @@ object PreparacionSyncManager {
                 ?: sessionMgr.getPlatoServicio(context, servicio)?.takeIf { it.isNotBlank() }
                 ?: sessionMgr.getPlatoJefa(context).takeIf { it.isNotBlank() }
                 ?: "Menú del día"
-            val idPlato = sessionMgr.getPlatoDiaServicioId(context, fechaHoy, servicio).takeIf { it > 0 }
+            var idPlato = sessionMgr.getPlatoDiaServicioId(context, fechaHoy, servicio).takeIf { it > 0 }
                 ?: sessionMgr.getPlatoServicioId(context, servicio)
 
+            if (idPlato <= 0 && platoNombre.isNotBlank()) {
+                val platoBusq = normalizar(SessionManager.limpiarPrefijoMenu(platoNombre))
+                val platosRes = runCatching { RetrofitClient.apiService.obtenerPlatos() }.getOrNull()
+                if (platosRes?.isSuccessful == true && !platosRes.body().isNullOrEmpty()) {
+                    val match = platosRes.body()!!.firstOrNull { p ->
+                        val pn = normalizar(SessionManager.limpiarPrefijoMenu(p.nombrePlato.orEmpty()))
+                        pn.isNotBlank() && (pn == platoBusq || pn.contains(platoBusq) || platoBusq.contains(pn))
+                    }
+                    if (match != null && match.idPlato > 0) idPlato = match.idPlato
+                }
+            }
+
+            var platoFinalizadoBackend = false
             if (idPlato > 0 && idSede > 0) {
-                runCatching {
+                val subsPrefs = context.getSharedPreferences("SUSTITUCIONES_PLATO", Context.MODE_PRIVATE)
+                val prefPrefix = "sub_${fechaHoy}_${idPlato}_"
+                val sustituciones = mutableMapOf<String, Int>()
+                for ((k, v) in subsPrefs.all) {
+                    if (k.startsWith(prefPrefix) && v is Int && v > 0) {
+                        sustituciones[k.removePrefix(prefPrefix)] = v
+                    }
+                }
+                val finRes = runCatching {
                     RetrofitClient.apiService.finalizarPlatoCompleto(
                         com.example.movilmanupuladora.data.model.FinalizarPlatoRequest(
                             idPlato = idPlato,
                             idSede = idSede,
-                            fecha = fechaHoy
+                            fecha = fechaHoy,
+                            sustituciones = sustituciones.takeIf { it.isNotEmpty() },
+                            forzar = false
                         )
                     )
-                }
+                }.getOrNull()
+                platoFinalizadoBackend = finRes?.isSuccessful == true
+            }
+
+            if (!platoFinalizadoBackend && platoNombre.isNotBlank()) {
+                descontarInventarioPorFinalizacion(context, platoNombre, null)
             }
 
             val prefs = context.getSharedPreferences("PLATO_FINALIZADO_PREFS", Context.MODE_PRIVATE)

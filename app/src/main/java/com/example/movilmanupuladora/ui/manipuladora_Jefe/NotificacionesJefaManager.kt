@@ -240,7 +240,7 @@ object NotificacionesJefaManager {
                     val cat = when {
                         esEntrega -> "Inventario"
                         nb.tipo.equals("inventario", ignoreCase = true) || tit.contains("inventario", ignoreCase = true) -> "Inventario"
-                        nb.tipo.equals("preparacion", ignoreCase = true) || tit.contains("prep", ignoreCase = true) -> "Preparaciones"
+                        nb.tipo.equals("preparacion", ignoreCase = true) || tit.contains("prep", ignoreCase = true) || tit.contains("plato finalizado", ignoreCase = true) -> "Preparaciones"
                         nb.tipo.equals("asistencia", ignoreCase = true) || tit.contains("asist", ignoreCase = true) -> "Asistencia"
                         else -> "Equipo"
                     }

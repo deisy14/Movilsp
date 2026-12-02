@@ -50,6 +50,12 @@ class TurnoActivity : AppCompatActivity() {
         binding.cardPlato.setOnClickListener {
             irSiguientePantalla()
         }
+
+        // Mostrar la animación máximo ~4 segundos y pasar automáticamente al inicio de Manipuladora
+        lifecycleScope.launch {
+            kotlinx.coroutines.delay(4000)
+            irSiguientePantalla()
+        }
     }
 
     private fun limpiarNombreMenu(raw: String): String {

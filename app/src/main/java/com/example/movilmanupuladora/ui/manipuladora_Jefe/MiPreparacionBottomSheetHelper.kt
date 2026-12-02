@@ -91,11 +91,22 @@ object MiPreparacionBottomSheetHelper {
                             componente = componente
                         )
                     }
+                    PreparacionSyncManager.sincronizarDesdeBackend(activity, forzar = true)
+                    onFinalizado?.invoke()
                 }
                 Toast.makeText(activity, "Componente finalizado", Toast.LENGTH_SHORT).show()
                 onFinalizado?.invoke()
             }
             dialog.dismiss()
+        }
+
+        dialog.setOnShowListener {
+            val sheet = dialog.findViewById<android.view.View>(com.google.android.material.R.id.design_bottom_sheet)
+            if (sheet != null) {
+                val behavior = com.google.android.material.bottomsheet.BottomSheetBehavior.from(sheet)
+                behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+                behavior.skipCollapsed = true
+            }
         }
 
         cargarPasosEnSheet(activity, binding, platoNombre, componente)
@@ -205,12 +216,13 @@ object MiPreparacionBottomSheetHelper {
         pasos.forEachIndexed { index, texto ->
             val fila = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
+                isBaselineAligned = false
                 gravity = Gravity.TOP
                 val lp = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
-                lp.bottomMargin = (10 * density).toInt()
+                lp.bottomMargin = (12 * density).toInt()
                 layoutParams = lp
             }
 
@@ -237,7 +249,13 @@ object MiPreparacionBottomSheetHelper {
                 text = texto
                 setTextColor(Color.parseColor("#334155"))
                 textSize = 14f
-                setLineSpacing(3f * density, 1f)
+                setLineSpacing(4f * density, 1f)
+                includeFontPadding = true
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                    hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
+                    breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE
+                }
+                setPadding(0, 0, 0, (2 * density).toInt())
                 layoutParams = LinearLayout.LayoutParams(
                     0,
                     LinearLayout.LayoutParams.WRAP_CONTENT,

@@ -118,12 +118,14 @@ class InicioJefaActivity : AppCompatActivity() {
         configurarEventos()
         configurarNavegacionInferior()
 
-        // Monitoreo periódico en segundo plano para reflejar nuevas notificaciones automáticamente
+        // Monitoreo periódico en segundo plano para reflejar nuevas notificaciones y cierres de platos automáticamente
         lifecycleScope.launch {
             while (isActive) {
                 delay(15000)
                 try {
+                    PreparacionSyncManager.sincronizarDesdeBackend(this@InicioJefaActivity, forzar = true)
                     NotificacionesJefaManager.sincronizarNotificacionesDelBackend(this@InicioJefaActivity)
+                    actualizarPlatosVisuales()
                     actualizarBadgeNotificaciones()
                 } catch (_: Exception) { }
             }
@@ -133,15 +135,43 @@ class InicioJefaActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = true
+        // 1. Pintar de inmediato desde caché local (menús ya seleccionados o animación si no hay)
         actualizarResumen()
         actualizarPlatosVisuales()
         actualizarBadgeNotificaciones()
-        cargarAsistenciaDelBackend()
+
         lifecycleScope.launch {
             val idSede = SedeContratoManager.resolverIdSedeEfectivo(sessionManager)
                 .takeIf { it > 0 } ?: sessionManager.getSedeId().takeIf { it > 0 }
             val sedeNombre = sessionManager.getSedeNombre()
-            // Lanzar todas las sincronizaciones en paralelo real (sin duplicar llamadas ni encadenar en serie)
+
+            // 2. PRIORIDAD 1: Traer los últimos menús y secciones del contrato sin competir con otras peticiones
+            val menusJob = launch {
+                try {
+                    PreparacionSyncManager.sincronizarMenusPorFechaDesdeBackend(this@InicioJefaActivity, forzar = true)
+                    actualizarPlatosVisuales()
+                } catch (_: Exception) { }
+            }
+            val contratoJob = launch {
+                try {
+                    SedeContratoManager.sincronizarSeccionesContrato(this@InicioJefaActivity, idSede ?: 0)
+                    actualizarResumen()
+                    actualizarPlatosVisuales()
+                } catch (_: Exception) { }
+            }
+
+            // Esperar primero a que carguen los menús antes de lanzar el resto en segundo plano
+            menusJob.join()
+            contratoJob.join()
+
+            // 3. PRIORIDAD 2 (por debajo): sincronizar asistencia, equipo, estados y notificaciones sin frenar los menús
+            cargarAsistenciaDelBackend()
+            launch {
+                try {
+                    PreparacionSyncManager.sincronizarDesdeBackend(this@InicioJefaActivity)
+                    actualizarPlatosVisuales()
+                } catch (_: Exception) { }
+            }
             launch {
                 try {
                     ManipuladorasManager.cargarDesdeBackend(this@InicioJefaActivity, idSede, sedeNombre)
@@ -152,27 +182,6 @@ class InicioJefaActivity : AppCompatActivity() {
                 try {
                     NotificacionesJefaManager.sincronizarNotificacionesDelBackend(this@InicioJefaActivity)
                     actualizarBadgeNotificaciones()
-                } catch (_: Exception) { }
-            }
-            launch {
-                try {
-                    SedeContratoManager.sincronizarSeccionesContrato(this@InicioJefaActivity, idSede ?: 0)
-                    actualizarResumen()
-                    actualizarPlatosVisuales()
-                } catch (_: Exception) { }
-            }
-            launch {
-                try {
-                    val platos = PreparacionSyncManager.obtenerPlatosConCache(this@InicioJefaActivity)
-                    if (platos.isNotEmpty()) {
-                        actualizarPlatosVisuales()
-                    }
-                } catch (_: Exception) { }
-            }
-            launch {
-                try {
-                    PreparacionSyncManager.sincronizarDesdeBackend(this@InicioJefaActivity)
-                    actualizarPlatosVisuales()
                 } catch (_: Exception) { }
             }
         }
@@ -343,9 +352,22 @@ class InicioJefaActivity : AppCompatActivity() {
             return
         }
 
+        val miNombre = sessionManager.getUserName() ?: "Manipuladora"
+        val miCorreo = sessionManager.getUserEmail() ?: ""
         val pendientes = misAsignaciones.filter {
-            !it.estado.contains("final", ignoreCase = true) &&
-                !it.estado.contains("complet", ignoreCase = true)
+            val estLocal = PreparacionEstadoManager.obtenerEstado(this, miNombre, it.componente, miCorreo)
+            val finSync = it.estado.contains("final", ignoreCase = true) ||
+                it.estado.contains("complet", ignoreCase = true)
+            val finLocal = estLocal.contains("final", ignoreCase = true) ||
+                estLocal.contains("complet", ignoreCase = true)
+            !finSync && !finLocal
+        }.sortedBy {
+            when {
+                it.servicio.contains("desayun", ignoreCase = true) -> 0
+                it.servicio.contains("almuerz", ignoreCase = true) -> 1
+                it.servicio.contains("meriend", ignoreCase = true) -> 2
+                else -> 3
+            }
         }
 
         if (pendientes.isEmpty()) {
