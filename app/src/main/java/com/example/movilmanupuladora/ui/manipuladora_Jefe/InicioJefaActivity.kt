@@ -121,7 +121,7 @@ class InicioJefaActivity : AppCompatActivity() {
         // Monitoreo periódico en segundo plano para reflejar nuevas notificaciones automáticamente
         lifecycleScope.launch {
             while (isActive) {
-                delay(1000)
+                delay(15000)
                 try {
                     NotificacionesJefaManager.sincronizarNotificacionesDelBackend(this@InicioJefaActivity)
                     actualizarBadgeNotificaciones()

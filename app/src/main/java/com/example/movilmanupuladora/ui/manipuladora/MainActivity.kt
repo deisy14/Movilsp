@@ -194,7 +194,7 @@ class MainActivity : AppCompatActivity() {
                 } catch (e: Exception) {
                     Log.e("POLLING_MA", "Error en polling en vivo: ${e.message}")
                 }
-                delay(3000)
+                delay(15000)
             }
         }
     }
