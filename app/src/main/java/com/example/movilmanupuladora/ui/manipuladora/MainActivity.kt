@@ -194,7 +194,7 @@ class MainActivity : AppCompatActivity() {
                 } catch (e: Exception) {
                     Log.e("POLLING_MA", "Error en polling en vivo: ${e.message}")
                 }
-                delay(3000)
+                delay(15000)
             }
         }
     }
@@ -585,14 +585,15 @@ class MainActivity : AppCompatActivity() {
             binding.tvSubtituloCardAsignadas.text = "Aún no hay ningún componente asignado"
         } else if (compVisible.isNullOrBlank()) {
             // Caso 2: La jefa ya eligió menú pero no le asignó componente a ella
-            binding.tvComponenteAsignado.text = platoActivo
-            binding.tvPlatoSeleccionado.text = "Aún no hay ningún componente asignado"
-            binding.tvSubtituloCardAsignadas.text = "Aún no hay ningún componente asignado"
+            binding.tvComponenteAsignado.text = "Hoy prepararemos:"
+            binding.tvPlatoSeleccionado.text = "Aún no hay ningún componente asignado."
+            binding.tvSubtituloCardAsignadas.text = "Aún no hay ningún componente asignado."
         } else {
             // Caso 3: La jefa eligió menú y le asignó componente
-            binding.tvComponenteAsignado.text = platoActivo
-            binding.tvPlatoSeleccionado.text = "Tu componente: $compVisible"
-            binding.tvSubtituloCardAsignadas.text = "Tu tarea: $compVisible · $platoActivo"
+            val compFormateado = compVisible.trim().replaceFirstChar { it.uppercase() }
+            binding.tvComponenteAsignado.text = "Hoy prepararemos:"
+            binding.tvPlatoSeleccionado.text = compFormateado
+            binding.tvSubtituloCardAsignadas.text = "Tu tarea: $compFormateado · $platoActivo"
         }
 
         val miNombre = sessionMgr.getUserName() ?: "Manipuladora"
@@ -762,17 +763,17 @@ class MainActivity : AppCompatActivity() {
                         emptySet()
                     }
 
-                    // Filtrar registros de HOY pertenecientes a esta sede
+                    // Filtrar registros de HOY pertenecientes a esta sede (el backend ya aísla por sede;
+                    // si /usuarios/ fue accesible, reforzamos además con los usuarios de la sede).
                     val registrosFecha = todas.filter { reg ->
                         val f = reg.fecha.trim()
                         val esHoy = f.startsWith(fechaHoy) || f.replace("-0", "-").startsWith(fechaHoy.replace("-0", "-"))
                         if (!esHoy) return@filter false
                         val regUid = reg.idUsuarioManipuladora ?: reg.usuarioManipuladora
-                        if (idsUsuariosSede.isNotEmpty()) {
-                            regUid != null && regUid in idsUsuariosSede
+                        if (idsUsuariosSede.isNotEmpty() && regUid != null) {
+                            regUid in idsUsuariosSede
                         } else {
-                            // Si no se pudieron resolver usuarios de la sede, no mezclar otras sedes
-                            false
+                            true
                         }
                     }
 

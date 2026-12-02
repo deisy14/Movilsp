@@ -18,25 +18,9 @@
         android:orientation="vertical"
         android:padding="22dp">
 
-        <FrameLayout
-            android:layout_width="56dp"
-            android:layout_height="56dp"
-            android:background="@drawable/bg_icono_circular"
-            android:backgroundTint="#FEF7E0">
-
-            <ImageView
-                android:layout_width="26dp"
-                android:layout_height="26dp"
-                android:layout_gravity="center"
-                android:contentDescription="Cerrar sesión"
-                android:src="@android:drawable/ic_lock_power_off"
-                app:tint="#F5B81F" />
-        </FrameLayout>
-
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
             android:text="Cerrar sesión"
             android:textColor="#1E293B"
             android:textSize="18sp"
