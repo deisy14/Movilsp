@@ -136,16 +136,21 @@ object PreparacionSyncManager {
 
     private val ultimaSyncMenusPorSede = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val platosCachePorSede = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<PlatoResponse>>>()
+    private val menusRecienGuardados = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val menusGuardandoEnCurso = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     private const val TTL_TURNOS_MS = 120_000L
     private const val TTL_MENUS_MS = 120_000L
     private const val TTL_PLATOS_MS = 300_000L
+    private const val TTL_RECIEN_GUARDADO_MS = 120_000L
 
     fun limpiarCacheEnMemoria() {
         ultimaSyncBackendMs = 0L
         ultimoScopeSync = ""
         ultimaSyncMenusPorSede.clear()
         platosCachePorSede.clear()
+        menusRecienGuardados.clear()
+        menusGuardandoEnCurso.clear()
         com.example.movilmanupuladora.ui.manipuladora_Jefe.InventarioJefaActivity.invalidarCache()
     }
 
@@ -1034,7 +1039,7 @@ object PreparacionSyncManager {
                 } else {
                     sessionMgr.getPlatoServicio(context, otro)
                 }
-                if (platoOtro != null && (platoOtro.equals(nombrePlato, ignoreCase = true) || platoOtro.contains(nombrePlato, ignoreCase = true) || nombrePlato.contains(platoOtro, ignoreCase = true))) {
+                if (platoOtro != null && platoOtro.trim().equals(nombrePlato.trim(), ignoreCase = true)) {
                     if (!fecha.isNullOrBlank()) {
                         sessionMgr.desasignarPlatoDiaServicio(context, fecha, otro)
                     } else {
@@ -1071,7 +1076,19 @@ object PreparacionSyncManager {
 
             // 3. Persistir en la nube (backend DRF turnos + /api/menus/ para Minuta del Supervisor)
             val fechaEfectiva = if (!fecha.isNullOrBlank()) fecha else java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
-            val menuGuardado = sincronizarMenuConBackend(context, servCapitalizado, nombrePlato, idPlato, fechaEfectiva, estadoMenu)
+            val scopeKeyGuardado = claveScopeSede(context)
+            val claveProteccion = "${scopeKeyGuardado}_${fechaEfectiva}_${servKey}"
+            menusGuardandoEnCurso.compute(claveProteccion) { _, c -> (c ?: 0) + 1 }
+            menusRecienGuardados[claveProteccion] = System.currentTimeMillis()
+            val menuGuardado = try {
+                sincronizarMenuConBackend(context, servCapitalizado, nombrePlato, idPlato, fechaEfectiva, estadoMenu)
+            } finally {
+                menusRecienGuardados[claveProteccion] = System.currentTimeMillis()
+                menusGuardandoEnCurso.compute(claveProteccion) { _, c ->
+                    val next = (c ?: 1) - 1
+                    if (next > 0) next else null
+                }
+            }
 
             val tag = "$PREFIX_PLATO${nombrePlato.trim().take(30)}#${servCapitalizado}#${idPlato ?: -1}"
             SessionManager.getToken(context)
@@ -1132,7 +1149,7 @@ object PreparacionSyncManager {
         nombrePlato: String,
         idPlato: Int?,
         fecha: String,
-        estadoMenu: String = "Pendiente"
+        estadoMenu: String = "Aprobado"
     ): Boolean {
         try {
             val sessionMgr = SessionManager(context)
@@ -1253,7 +1270,14 @@ object PreparacionSyncManager {
                 "informacion_nutricional" to infoNutricional
             )
             if (idContrato > 0) payload["id_contrato"] = idContrato
-            if (idPlato != null && idPlato > 0) payload["id_plato"] = idPlato
+            val platosCatalogo = try { obtenerPlatosConCache(context) } catch (_: Exception) { emptyList() }
+            val idPlatoValido = when {
+                idPlato != null && idPlato > 0 && (platosCatalogo.isEmpty() || platosCatalogo.any { it.idPlato == idPlato }) -> idPlato
+                else -> platosCatalogo.firstOrNull {
+                    it.nombrePlato?.trim().equals(nombrePlato.trim(), ignoreCase = true)
+                }?.idPlato
+            }
+            if (idPlatoValido != null && idPlatoValido > 0) payload["id_plato"] = idPlatoValido
 
             var idMenuExistente = 0
             var eraRechazado = false
@@ -1296,28 +1320,23 @@ object PreparacionSyncManager {
                 }
             } catch (_: Exception) { }
 
-            if (eraRechazado) {
-                payload["estado"] = "Pendiente"
-            }
-
             if (idMenuExistente > 0) {
-                val upRes = RetrofitClient.apiService.actualizarMenu(idMenuExistente, payload)
+                var upRes = RetrofitClient.apiService.actualizarMenu(idMenuExistente, payload)
+                if (!upRes.isSuccessful && payload.containsKey("id_plato")) {
+                    val sinPlato = payload.toMutableMap().apply { remove("id_plato") }
+                    upRes = RetrofitClient.apiService.actualizarMenu(idMenuExistente, sinPlato)
+                }
                 if (!upRes.isSuccessful) {
                     Log.e(TAG, "Error actualizarMenu($idMenuExistente): HTTP ${upRes.code()} ${upRes.errorBody()?.string()}")
                     return false
                 }
-                if (eraRechazado) {
-                    try {
-                        val ieNom = sessionMgr.getInstitucionNombre()?.takeIf { it.isNotBlank() } ?: "Institución Educativa"
-                        val sedeNom = sessionMgr.getSedeNombre()?.takeIf { it.isNotBlank() } ?: "Sede"
-                        val tit = "Plato corregido y reenviado - $servicio".toRequestBody("text/plain".toMediaTypeOrNull())
-                        val msg = "La manipuladora jefe de la institución educativa $ieNom de la sede $sedeNom cambió el plato rechazado del $fecha ($servicio) por \"$nombrePlato\" para su aprobación.".toRequestBody("text/plain".toMediaTypeOrNull())
-                        RetrofitClient.apiService.enviarNotificacion(tit, msg, null)
-                    } catch (_: Exception) { }
-                }
                 return true
             } else {
-                val regRes = RetrofitClient.apiService.registrarMenu(payload)
+                var regRes = RetrofitClient.apiService.registrarMenu(payload)
+                if (!regRes.isSuccessful && payload.containsKey("id_plato")) {
+                    val sinPlato = payload.toMutableMap().apply { remove("id_plato") }
+                    regRes = RetrofitClient.apiService.registrarMenu(sinPlato)
+                }
                 if (!regRes.isSuccessful) {
                     Log.e(TAG, "Error registrarMenu($fecha, $servicio): HTTP ${regRes.code()} ${regRes.errorBody()?.string()}")
                     return false
@@ -1908,6 +1927,18 @@ object PreparacionSyncManager {
                         sessionMgr.savePlatoMetaCache(context, nombrePlato, imgUrl, compStr)
                     }
                     sincronizados++
+                }
+            }
+            val ahoraReconcil = System.currentTimeMillis()
+            val prefijoScope = "${scopeKey}_"
+            for (k in menusGuardandoEnCurso.keys) {
+                if (k.startsWith(prefijoScope)) {
+                    clavesActivas.add(k.removePrefix(prefijoScope))
+                }
+            }
+            for ((k, ts) in menusRecienGuardados.entries) {
+                if (k.startsWith(prefijoScope) && (ahoraReconcil - ts) < TTL_RECIEN_GUARDADO_MS) {
+                    clavesActivas.add(k.removePrefix(prefijoScope))
                 }
             }
             sessionMgr.reconciliarMenusSedeDesdeBackend(context, idSede, clavesActivas)

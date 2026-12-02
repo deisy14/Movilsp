@@ -514,14 +514,20 @@ class InicioJefaActivity : AppCompatActivity() {
                 cardUnica.elevation = 4f * density
             }
             2 -> {
-                // 2 secciones (ej: Desayuno y Almuerzo) -> Centradas y balanceadas
-                binding.layoutContenedorCardsComida.gravity = Gravity.CENTER
-                binding.layoutContenedorCardsComida.setPadding((12 * density).toInt(), 0, (12 * density).toInt(), 0)
+                // 2 secciones (ej: Desayuno y Almuerzo) -> Ajustadas al ancho de pantalla sin recorte lateral
+                val horizontalPad = (16 * density).toInt()
+                val gap = (12 * density).toInt()
+                val screenWidth = resources.displayMetrics.widthPixels
+                val cardWidth = ((screenWidth - horizontalPad * 2 - gap) / 2)
+                    .coerceAtMost((175 * density).toInt())
+
+                binding.layoutContenedorCardsComida.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                binding.layoutContenedorCardsComida.setPadding(horizontalPad, 0, horizontalPad, 0)
 
                 visibles.forEachIndexed { index, card ->
                     val params = card.layoutParams as ViewGroup.MarginLayoutParams
-                    params.width = (165 * density).toInt()
-                    val marginEnd = if (index == 0) (14 * density).toInt() else 0
+                    params.width = cardWidth
+                    val marginEnd = if (index == 0) gap else 0
                     params.setMargins(0, 0, marginEnd, 0)
                     card.layoutParams = params
 
@@ -529,6 +535,9 @@ class InicioJefaActivity : AppCompatActivity() {
                     card.scaleY = 1.0f
                     card.alpha = 1.0f
                     card.elevation = 3f * density
+                }
+                binding.scrollMenusAsignados.post {
+                    binding.scrollMenusAsignados.scrollTo(0, 0)
                 }
             }
             else -> {

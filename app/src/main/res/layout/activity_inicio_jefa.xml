@@ -667,7 +667,8 @@
                             android:elevation="1dp"
                             android:focusable="true"
                             android:orientation="vertical"
-                            android:padding="16dp">
+                            android:padding="16dp"
+                            android:visibility="gone">
 
                             <TextView
                                 android:id="@+id/txtTituloCardMerienda"

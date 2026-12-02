@@ -45,7 +45,10 @@ class SessionManager(context: Context) {
         }
 
         fun limpiarPrefijoMenu(nombre: String): String {
-            return nombre.replace(Regex("^Men[uú]\\s*\\d+\\s*[:\\-–]\\s*", RegexOption.IGNORE_CASE), "").trim()
+            return nombre
+                .replace(Regex("^Sugerencia\\s*IA\\s*[:\\-–]\\s*", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("^Men[uú]\\s*\\d+\\s*[:\\-–]\\s*", RegexOption.IGNORE_CASE), "")
+                .trim()
         }
     }
 

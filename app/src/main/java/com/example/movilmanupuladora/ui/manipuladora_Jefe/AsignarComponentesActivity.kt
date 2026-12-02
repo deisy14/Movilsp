@@ -207,7 +207,8 @@ class AsignarComponentesActivity : AppCompatActivity() {
     }
 
     private fun obtenerUrlPlatoDesdeCache(nombrePlato: String): String? {
-        return obtenerPlatoDesdeCache(nombrePlato)?.imagenUrl
+        return sessionManager.getPlatoImagenUrlCache(this, nombrePlato)?.takeIf { it.isNotBlank() }
+            ?: obtenerPlatoDesdeCache(nombrePlato)?.imagenUrl
     }
 
     private fun formatearPasosPlato(pasos: List<com.example.movilmanupuladora.data.model.PlatoResponse.PasoPreparacionItem>): String {
@@ -315,24 +316,17 @@ class AsignarComponentesActivity : AppCompatActivity() {
     }
 
     private fun actualizarVistaServicio() {
-        // 1. Obtener plato asignado y verificar que esté APROBADO por el supervisor
+        // 1. Obtener plato asignado para el día y servicio (sin requerir aprobación de supervisor)
         val platoNombre = sessionManager.getPlatoDiaServicio(this, fechaSeleccionada, servicioActual)
             ?.takeIf { it.isNotBlank() }
-        val estadoMenu = sessionManager.getEstadoMenuDiaServicio(this, fechaSeleccionada, servicioActual)
-        val estaAprobado = estadoMenu.equals("Aprobado", ignoreCase = true) ||
-                estadoMenu.equals("Aprobada", ignoreCase = true)
 
         binding.txtCategoriaPlato.text = "${servicioActual.uppercase()} DEL DÍA"
-        if (platoNombre == null || !estaAprobado) {
-            binding.txtNombrePlato.text = if (platoNombre != null) "Pendiente de aprobación" else "Sin plato asignado"
-            binding.txtDescripcionPlato.text = if (platoNombre != null) {
-                "El menú «$platoNombre» aún no ha sido aprobado por el supervisor."
-            } else {
-                "Aún no hay un plato asignado o aprobado para este día y servicio."
-            }
+        if (platoNombre == null) {
+            binding.txtNombrePlato.text = "Sin plato asignado"
+            binding.txtDescripcionPlato.text = "Aún no hay un plato asignado para este día y servicio."
             binding.imgPlato.setImageResource(R.drawable.ic_food)
             binding.txtTituloAsistencia.text = "Asistencia - $servicioActual"
-            binding.txtSubtituloAsistencia.text = if (platoNombre != null) "Esperando aprobación del supervisor" else "Sin plato programado para asignar"
+            binding.txtSubtituloAsistencia.text = "Sin plato programado para asignar"
             binding.txtNumeroAsistencia.text = "0"
             binding.txtEtiquetaAsistencia.text = "estudiantes"
             binding.txtTituloComponentes.text = "Componentes del ${servicioActual.lowercase()}"

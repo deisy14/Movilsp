@@ -427,13 +427,8 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
     }
 
     private fun estaServicioBloqueadoPorEnvio(cal: Calendar, servicio: String): Boolean {
-        val fecha = obtenerClaveFecha(cal)
-        val plato = sessionManager.getPlatoDiaServicio(this, fecha, servicio)
-        if (plato.isNullOrBlank()) return false
-        val estado = sessionManager.getEstadoMenuDiaServicio(this, fecha, servicio).trim()
-        return estado.isNotBlank() &&
-            !estado.equals("Borrador", ignoreCase = true) &&
-            !estado.equals("Rechazado", ignoreCase = true)
+        // La manipuladora jefe gestiona directamente los menús de su sede sin requerir aprobación del supervisor.
+        return false
     }
 
     private fun actualizarEstadoFinDeSemanaUI() {
@@ -1660,14 +1655,6 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
                 Toast.makeText(this, "Sábados y domingos no son días escolares PAE.", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            if (esSemanaAprobadaFijada && diasSemanaSiguiente.any { esMismoDia(it, calElegido) }) {
-                MaterialAlertDialogBuilder(this)
-                    .setTitle("Semana Aprobada por el Supervisor")
-                    .setMessage("La programación de esta semana ya ha sido formalmente aprobada por el supervisor PAE. No se pueden modificar los menús de esta semana.")
-                    .setPositiveButton("Entendido", null)
-                    .show()
-                return@setOnClickListener
-            }
 
             val fechaElegidaStr = obtenerClaveFecha(calElegido)
 
@@ -1866,7 +1853,8 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
         val mesAbrev = SimpleDateFormat("MMM", Locale.forLanguageTag("es-CO")).format(cal.time)
         val badgeTexto = "$comidaNombre · $diaSemanaAbrev $diaMes $mesAbrev"
 
-        // Guardar plato en sesión y en la nube
+        // Guardar plato en sesión y en la nube directamente como Aprobado (gestión directa de la jefa)
+        sessionManager.saveEstadoMenuDiaServicio(this, fechaStr, comidaNombre, "Aprobado")
         lifecycleScope.launch {
             try {
                 PreparacionSyncManager.guardarPlatoServicio(
@@ -1875,7 +1863,7 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
                     nombrePlato = plato.nombre,
                     idPlato = plato.id,
                     fecha = fechaStr,
-                    estadoMenu = "Borrador"
+                    estadoMenu = "Aprobado"
                 )
             } catch (_: Exception) { }
         }
