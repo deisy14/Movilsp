@@ -585,14 +585,15 @@ class MainActivity : AppCompatActivity() {
             binding.tvSubtituloCardAsignadas.text = "Aún no hay ningún componente asignado"
         } else if (compVisible.isNullOrBlank()) {
             // Caso 2: La jefa ya eligió menú pero no le asignó componente a ella
-            binding.tvComponenteAsignado.text = "Hoy prepararemos"
-            binding.tvPlatoSeleccionado.text = "Aún no hay ningún componente asignado"
-            binding.tvSubtituloCardAsignadas.text = "Aún no hay ningún componente asignado"
+            binding.tvComponenteAsignado.text = "Hoy prepararemos:"
+            binding.tvPlatoSeleccionado.text = "Aún no hay ningún componente asignado."
+            binding.tvSubtituloCardAsignadas.text = "Aún no hay ningún componente asignado."
         } else {
             // Caso 3: La jefa eligió menú y le asignó componente
-            binding.tvComponenteAsignado.text = "Hoy prepararemos"
-            binding.tvPlatoSeleccionado.text = "Tu componente asignado es: $compVisible"
-            binding.tvSubtituloCardAsignadas.text = "Tu tarea: $compVisible · $platoActivo"
+            val compFormateado = compVisible.trim().replaceFirstChar { it.uppercase() }
+            binding.tvComponenteAsignado.text = "Hoy prepararemos:"
+            binding.tvPlatoSeleccionado.text = compFormateado
+            binding.tvSubtituloCardAsignadas.text = "Tu tarea: $compFormateado · $platoActivo"
         }
 
         val miNombre = sessionMgr.getUserName() ?: "Manipuladora"
