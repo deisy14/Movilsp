@@ -186,9 +186,18 @@ class SessionManager(context: Context) {
         appContext.getSharedPreferences("ASISTENCIA_PAE", Context.MODE_PRIVATE)
             .edit().clear().apply()
 
-        // Limpiar el almacenamiento antiguo.
+        // Limpiar el almacenamiento antiguo y caches por cuenta/sede.
         appContext.getSharedPreferences("asistencia_prefs", Context.MODE_PRIVATE)
             .edit().clear().apply()
+        appContext.getSharedPreferences("JEFA_NOTIFS_STORE", Context.MODE_PRIVATE)
+            .edit().clear().apply()
+        appContext.getSharedPreferences("MANIP_NOTIFS_STORE", Context.MODE_PRIVATE)
+            .edit().clear().apply()
+        appContext.getSharedPreferences("ENTREGAS_RECIBIDAS_PREFS", Context.MODE_PRIVATE)
+            .edit().clear().apply()
+        appContext.getSharedPreferences("SUSTITUCIONES_PLATO", Context.MODE_PRIVATE)
+            .edit().clear().apply()
+        com.example.movilmanupuladora.ui.manipuladora_Jefe.InventarioManager.limpiarProductos(appContext)
 
         RetrofitClient.authToken = null
     }

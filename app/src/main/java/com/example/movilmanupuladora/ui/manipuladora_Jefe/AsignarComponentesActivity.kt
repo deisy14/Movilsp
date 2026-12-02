@@ -1,5 +1,7 @@
 package com.example.movilmanupuladora.ui.manipuladora_Jefe
 
+import com.example.movilmanupuladora.utils.PailaLoaderHelper
+
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -99,7 +101,12 @@ class AsignarComponentesActivity : AppCompatActivity() {
         cargarAsignacionesGuardadas()
         cambiarServicio(servicioActual)
 
-        // 2. Sincronizar en paralelo en segundo plano y refrescar al terminar
+        // 2. Sincronizar en paralelo en segundo plano y refrescar al terminar (mostrar loader solo si no hay caché)
+        val hayCacheInicial = ManipuladorasManager.obtenerManipuladoras().isNotEmpty() ||
+                !sessionManager.getPlatoDiaServicio(this, fechaSeleccionada, servicioActual).isNullOrBlank()
+        if (!hayCacheInicial) {
+            PailaLoaderHelper.mostrar(this, "Cargando componentes...")
+        }
         lifecycleScope.launch {
             try {
                 val idSede = sessionManager.getSedeId().takeIf { it > 0 }
@@ -110,7 +117,9 @@ class AsignarComponentesActivity : AppCompatActivity() {
                     val t3 = async { runCatching { ManipuladorasManager.cargarDesdeBackend(this@AsignarComponentesActivity, idSede, sedeNombre) } }
                     awaitAll(t1, t2, t3)
                 }
-            } catch (_: Exception) { }
+            } catch (_: Exception) { } finally {
+                PailaLoaderHelper.ocultar(this@AsignarComponentesActivity)
+            }
             aplicarSeccionesPermitidasContrato()
             cargarAsignacionesGuardadas()
             cambiarServicio(servicioActual)
@@ -302,15 +311,35 @@ class AsignarComponentesActivity : AppCompatActivity() {
     }
 
     private fun actualizarVistaServicio() {
-        // 1. Obtener plato asignado para este día y servicio
+        // 1. Obtener plato asignado y verificar que esté APROBADO por el supervisor
         val platoNombre = sessionManager.getPlatoDiaServicio(this, fechaSeleccionada, servicioActual)
-            ?: when (servicioActual) {
-                "Desayuno" -> "Huevos revueltos, pan y fruta"
-                "Almuerzo" -> "Arroz con Pollo Criollo"
-                else -> "Refresco y galletas"
-            }
+            ?.takeIf { it.isNotBlank() }
+        val estadoMenu = sessionManager.getEstadoMenuDiaServicio(this, fechaSeleccionada, servicioActual)
+        val estaAprobado = estadoMenu.equals("Aprobado", ignoreCase = true) ||
+                estadoMenu.equals("Aprobada", ignoreCase = true)
 
         binding.txtCategoriaPlato.text = "${servicioActual.uppercase()} DEL DÍA"
+        if (platoNombre == null || !estaAprobado) {
+            binding.txtNombrePlato.text = if (platoNombre != null) "Pendiente de aprobación" else "Sin plato asignado"
+            binding.txtDescripcionPlato.text = if (platoNombre != null) {
+                "El menú «$platoNombre» aún no ha sido aprobado por el supervisor."
+            } else {
+                "Aún no hay un plato asignado o aprobado para este día y servicio."
+            }
+            binding.imgPlato.setImageResource(R.drawable.ic_food)
+            binding.txtTituloAsistencia.text = "Asistencia - $servicioActual"
+            binding.txtSubtituloAsistencia.text = if (platoNombre != null) "Esperando aprobación del supervisor" else "Sin plato programado para asignar"
+            binding.txtNumeroAsistencia.text = "0"
+            binding.txtEtiquetaAsistencia.text = "estudiantes"
+            binding.txtTituloComponentes.text = "Componentes del ${servicioActual.lowercase()}"
+            binding.btnGuardarAsignacion.isEnabled = false
+            binding.btnGuardarAsignacion.alpha = 0.5f
+            renderizarComponentes(emptyList(), 0)
+            return
+        }
+
+        binding.btnGuardarAsignacion.isEnabled = true
+        binding.btnGuardarAsignacion.alpha = 1.0f
         binding.txtNombrePlato.text = platoNombre
         binding.txtDescripcionPlato.text = obtenerDescripcionPorPlato(platoNombre, servicioActual)
 

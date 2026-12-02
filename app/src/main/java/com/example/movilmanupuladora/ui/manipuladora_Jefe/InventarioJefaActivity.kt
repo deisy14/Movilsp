@@ -355,7 +355,7 @@ class InventarioJefaActivity : AppCompatActivity() {
                 if (invRes?.isSuccessful == true && !invRes.body().isNullOrEmpty()) {
                     val sedeIdActual = sessionManager.getSedeId().takeIf { it > 0 }
                     val itemsInventario = invRes.body()!!.filter { inv ->
-                        sedeIdActual == null || inv.idSede == null || inv.idSede == sedeIdActual
+                        sedeIdActual != null && inv.idSede == sedeIdActual
                     }
 
                     for (inv in itemsInventario) {
@@ -403,9 +403,9 @@ class InventarioJefaActivity : AppCompatActivity() {
                     }
                 }
 
-                // Si el backend respondió con inventario real, usarlo directamente (sin arrastrar datos quemados viejos)
+                // Si el backend respondió con inventario real (incluso vacío), usarlo directamente
                 val locales = InventarioManager.obtenerProductos(this@InventarioJefaActivity)
-                val listaFinal = if (listaServidor.isNotEmpty()) {
+                val listaFinal = if (invRes?.isSuccessful == true) {
                     listaServidor
                 } else {
                     locales.map { p ->

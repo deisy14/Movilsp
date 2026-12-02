@@ -749,22 +749,20 @@ class MainActivity : AppCompatActivity() {
                         f.startsWith(fechaHoy) || f.replace("-0", "-").startsWith(fechaHoy.replace("-0", "-"))
                     }
 
-                    // 2. Tomar el registro de Primaria y Secundaria del día de hoy
-                    val regPrimaria = registrosFecha
-                        .filter { it.obtenerIdGradoReal() == idPrimariaCache || it.obtenerIdGradoReal() == 16 }
-                        .maxByOrNull { it.obtenerIdReal() ?: 0 }
+                    // 2. Sumar todos los grados de Primaria y Secundaria del día de hoy (tomando el más reciente por cada grado)
+                    val idsSecundaria = setOf(11, 21, 22, 23, 24, 25, idSecundariaCache)
+                    val porGradoHoy = registrosFecha
+                        .groupBy { it.obtenerIdGradoReal() }
+                        .mapValues { (_, regs) -> regs.maxByOrNull { it.obtenerIdReal() ?: 0 }?.ninosPresentes ?: 0 }
 
-                    val regSecundaria = registrosFecha
-                        .filter { it.obtenerIdGradoReal() == idSecundariaCache || it.obtenerIdGradoReal() == 19 }
-                        .maxByOrNull { it.obtenerIdReal() ?: 0 }
-
-                    var totalPrimaria = regPrimaria?.ninosPresentes ?: 0
-                    var totalSecundaria = regSecundaria?.ninosPresentes ?: 0
-
-                    if (regPrimaria == null && regSecundaria == null && registrosFecha.isNotEmpty()) {
-                        val sumTot = registrosFecha.sumOf { it.ninosPresentes }
-                        totalPrimaria = (sumTot * 0.6).toInt()
-                        totalSecundaria = sumTot - totalPrimaria
+                    var totalPrimaria = 0
+                    var totalSecundaria = 0
+                    for ((gid, cant) in porGradoHoy) {
+                        if (gid in idsSecundaria) {
+                            totalSecundaria += cant
+                        } else {
+                            totalPrimaria += cant
+                        }
                     }
 
                     var totalEstudiantes = totalPrimaria + totalSecundaria

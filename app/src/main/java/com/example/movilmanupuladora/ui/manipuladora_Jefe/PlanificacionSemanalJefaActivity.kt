@@ -1,5 +1,8 @@
 package com.example.movilmanupuladora.ui.manipuladora_Jefe
 
+import com.example.movilmanupuladora.utils.ButtonLoadingHelper
+import com.example.movilmanupuladora.utils.PailaLoaderHelper
+
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -163,10 +166,19 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
             consultarEstadoAprobacionYDevolucion()
             cargarSugerenciasSegunInventario(obtenerIdSeccionActual())
 
+            val fechaSelHoy = obtenerClaveFecha(diaSeleccionadoSemanaSiguiente)
+            val hayPlatoLocal = !sessionManager.getPlatoDiaServicio(this, fechaSelHoy, obtenerNombreComidaActual()).isNullOrBlank()
+            if (!hayPlatoLocal) {
+                PailaLoaderHelper.mostrar(this, "Cargando programación...")
+            }
             lifecycleScope.launch {
-                val idSede = SedeContratoManager.resolverIdSedeEfectivo(sessionManager)
-                SedeContratoManager.sincronizarSeccionesContrato(this@PlanificacionSemanalJefaActivity, idSede)
-                PreparacionSyncManager.sincronizarMenusPorFechaDesdeBackend(this@PlanificacionSemanalJefaActivity)
+                try {
+                    val idSede = SedeContratoManager.resolverIdSedeEfectivo(sessionManager)
+                    SedeContratoManager.sincronizarSeccionesContrato(this@PlanificacionSemanalJefaActivity, idSede)
+                    PreparacionSyncManager.sincronizarMenusPorFechaDesdeBackend(this@PlanificacionSemanalJefaActivity)
+                } finally {
+                    PailaLoaderHelper.ocultar(this@PlanificacionSemanalJefaActivity)
+                }
                 configurarTabsComida()
                 configurarBotonesSeccionesIA()
                 renderizarNumerosSemanaSiguiente()
@@ -2108,7 +2120,34 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
             }
         }
         if (!hayPendientePorEnviar) {
-            Toast.makeText(this, "Esta programación ya fue enviada", Toast.LENGTH_LONG).show()
+            binding.btnEnviarProgramacionSupervisor.isEnabled = false
+            lifecycleScope.launch {
+                val clavesBackend = obtenerClavesMenusEnBackend()
+                binding.btnEnviarProgramacionSupervisor.isEnabled = true
+                if (clavesBackend != null) {
+                    var desbloqueados = 0
+                    for (dia in diasHabiles) {
+                        val fechaStr = obtenerClaveFecha(dia)
+                        for (tipo in permitidas) {
+                            val (serv, idSec) = when (tipo) {
+                                TipoComida.DESAYUNO -> "Desayuno" to 1
+                                TipoComida.ALMUERZO -> "Almuerzo" to 2
+                                TipoComida.MERIENDA -> "Merienda" to 3
+                            }
+                            val est = sessionManager.getEstadoMenuDiaServicio(this@PlanificacionSemanalJefaActivity, fechaStr, serv).trim()
+                            if (est.equals("Pendiente", ignoreCase = true) && !clavesBackend.contains("$fechaStr|$idSec")) {
+                                sessionManager.saveEstadoMenuDiaServicio(this@PlanificacionSemanalJefaActivity, fechaStr, serv, "Borrador")
+                                desbloqueados++
+                            }
+                        }
+                    }
+                    if (desbloqueados > 0) {
+                        enviarProgramacionAlSupervisor()
+                        return@launch
+                    }
+                }
+                Toast.makeText(this@PlanificacionSemanalJefaActivity, "Esta programación ya fue enviada", Toast.LENGTH_LONG).show()
+            }
             return
         }
 
@@ -2228,7 +2267,59 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private suspend fun obtenerClavesMenusEnBackend(): Set<String>? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        try {
+            val idSede = SedeContratoManager.resolverIdSedeEfectivo(sessionManager)
+            if (idSede <= 0) return@withContext null
+            SessionManager.getToken(this@PlanificacionSemanalJefaActivity)
+            val res = RetrofitClient.apiService.obtenerMenusRaw()
+            if (!res.isSuccessful || res.body() == null) return@withContext null
+            val root = res.body()!!
+            val arr = when {
+                root.isJsonArray -> root.asJsonArray
+                root.isJsonObject && root.asJsonObject.has("results") -> root.asJsonObject.getAsJsonArray("results")
+                root.isJsonObject && root.asJsonObject.has("data") -> root.asJsonObject.getAsJsonArray("data")
+                else -> null
+            } ?: return@withContext emptySet()
+
+            val claves = mutableSetOf<String>()
+            for (el in arr) {
+                if (!el.isJsonObject) continue
+                val obj = el.asJsonObject
+                val mFecha = if (obj.has("fecha") && obj.get("fecha").isJsonPrimitive) obj.get("fecha").asString.take(10) else ""
+                if (mFecha.isBlank()) continue
+                val mSede = if (obj.has("id_sede") && obj.get("id_sede").isJsonPrimitive) obj.get("id_sede").asInt else 0
+                val mInfo = if (obj.has("informacion_nutricional") && obj.get("informacion_nutricional").isJsonPrimitive) obj.get("informacion_nutricional").asString else ""
+                if (mSede != idSede && !mInfo.contains("[SEDE:$idSede]")) continue
+
+                val mSecRaw = if (obj.has("id_seccion") && obj.get("id_seccion").isJsonPrimitive) obj.get("id_seccion").asInt else 0
+                val mJorRaw = if (obj.has("id_jornada") && obj.get("id_jornada").isJsonPrimitive) obj.get("id_jornada").asInt else 0
+                val secDetectada = when {
+                    mSecRaw > 0 -> mSecRaw
+                    Regex("\\[SEC:(\\d+)\\]").find(mInfo)?.groupValues?.getOrNull(1)?.toIntOrNull() != null ->
+                        Regex("\\[SEC:(\\d+)\\]").find(mInfo)!!.groupValues[1].toInt()
+                    mJorRaw == 3 -> 1
+                    mJorRaw == 5 -> if (mInfo.contains("merienda", ignoreCase = true)) 3 else 2
+                    else -> mJorRaw
+                }
+                if (secDetectada > 0) {
+                    claves.add("$mFecha|$secDetectada")
+                }
+            }
+            claves
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun ejecutarEnvioSupervisor() {
+        val textoOriginal = binding.btnEnviarProgramacionSupervisor.text.toString()
+        binding.btnEnviarProgramacionSupervisor.isEnabled = false
+        val animEnvioJob = ButtonLoadingHelper.iniciarAnimacionPuntos(
+            lifecycleScope,
+            binding.btnEnviarProgramacionSupervisor,
+            "Enviando"
+        )
         lifecycleScope.launch {
             try {
                 val sedeNombre = sessionManager.getSedeNombre() ?: "Sede"
@@ -2268,11 +2359,12 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
                     }
                 }
 
+                var fallidos = 0
                 for (lote in pendientes.chunked(4)) {
                     coroutineScope {
-                        lote.map { item ->
+                        val resultados = lote.map { item ->
                             async {
-                                PreparacionSyncManager.guardarPlatoServicio(
+                                val ok = PreparacionSyncManager.guardarPlatoServicio(
                                     this@PlanificacionSemanalJefaActivity,
                                     item.serv,
                                     item.plato,
@@ -2280,21 +2372,36 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
                                     item.fechaStr,
                                     estadoMenu = "Pendiente"
                                 )
-                                sessionManager.saveEstadoMenuDiaServicio(
-                                    this@PlanificacionSemanalJefaActivity,
-                                    item.fechaStr,
-                                    item.serv,
-                                    "Pendiente"
-                                )
-                                sessionManager.savePlatoRechazadoDiaServicio(
-                                    this@PlanificacionSemanalJefaActivity,
-                                    item.fechaStr,
-                                    item.serv,
-                                    ""
-                                )
+                                if (ok) {
+                                    sessionManager.saveEstadoMenuDiaServicio(
+                                        this@PlanificacionSemanalJefaActivity,
+                                        item.fechaStr,
+                                        item.serv,
+                                        "Pendiente"
+                                    )
+                                    sessionManager.savePlatoRechazadoDiaServicio(
+                                        this@PlanificacionSemanalJefaActivity,
+                                        item.fechaStr,
+                                        item.serv,
+                                        ""
+                                    )
+                                }
+                                ok
                             }
                         }.awaitAll()
+                        fallidos += resultados.count { !it }
                     }
+                }
+
+                if (fallidos > 0) {
+                    Toast.makeText(
+                        this@PlanificacionSemanalJefaActivity,
+                        "No se pudieron guardar $fallidos menú(s) en el servidor. Verifica conexión y contrato e intenta de nuevo.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    renderizarNumerosSemanaSiguiente()
+                    cargarPlatosSeleccionados()
+                    return@launch
                 }
 
                 // 2. Enviar notificación al Supervisor de esa sede
@@ -2326,6 +2433,13 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
                 cargarPlatosSeleccionados()
             } catch (e: Exception) {
                 Toast.makeText(this@PlanificacionSemanalJefaActivity, "Error al enviar: ${e.message}", Toast.LENGTH_LONG).show()
+            } finally {
+                animEnvioJob.cancel()
+                binding.btnEnviarProgramacionSupervisor.isEnabled = true
+                if (binding.btnEnviarProgramacionSupervisor.text.toString().contains("Enviando")) {
+                    binding.btnEnviarProgramacionSupervisor.text = textoOriginal
+                }
+                cargarPlatosSeleccionados()
             }
         }
     }

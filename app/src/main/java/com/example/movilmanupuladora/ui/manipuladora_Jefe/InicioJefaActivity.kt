@@ -775,7 +775,7 @@ class InicioJefaActivity : AppCompatActivity() {
             val userIdActual = sessionManager.getUserId()
             val regsFecha = asistenciasBackend.filter {
                 it.fecha.trim().startsWith(fechaSel) &&
-                    (userIdActual <= 0 || (it.idUsuarioManipuladora ?: it.usuarioManipuladora) == userIdActual)
+                    (userIdActual > 0 && (it.idUsuarioManipuladora ?: it.usuarioManipuladora) == userIdActual)
             }
             if (regsFecha.isNotEmpty()) {
                 val porGrado = regsFecha
@@ -848,7 +848,7 @@ class InicioJefaActivity : AppCompatActivity() {
                 if (asistenciasRes.isSuccessful && asistenciasRes.body() != null) {
                     val userIdActual = sessionManager.getUserId()
                     val lista = asistenciasRes.body()!!.filter {
-                        userIdActual <= 0 || (it.idUsuarioManipuladora ?: it.usuarioManipuladora) == userIdActual
+                        userIdActual > 0 && (it.idUsuarioManipuladora ?: it.usuarioManipuladora) == userIdActual
                     }
                     asistenciasBackend = lista
                     asistenciaBackendCargada = true

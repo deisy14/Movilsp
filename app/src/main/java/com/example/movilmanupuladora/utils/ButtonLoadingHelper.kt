@@ -16,18 +16,28 @@ object ButtonLoadingHelper {
         scope: CoroutineScope,
         target: TextView,
         textoBaseConPuntos: String,
-        intervaloMs: Long = 380L
+        intervaloMs: Long = 350L
     ): Job {
         val base = textoBaseConPuntos.trimEnd('.')
-        val estados = listOf("$base.", "$base..", "$base...")
-        target.text = estados[2]
-        return scope.launch {
+        val spinners = listOf("◐", "◓", "◑", "◒")
+        val puntos = listOf(".", "..", "...")
+        target.animate().alpha(0.75f).scaleX(0.985f).scaleY(0.985f).setDuration(120L).start()
+        target.text = "${spinners[0]} $base${puntos[0]}"
+        val job = scope.launch {
             var idx = 0
             while (isActive) {
-                target.text = estados[idx % estados.size]
+                val sp = spinners[idx % spinners.size]
+                val pt = puntos[idx % puntos.size]
+                target.text = "$sp $base$pt"
                 idx++
                 delay(intervaloMs)
             }
         }
+        job.invokeOnCompletion {
+            target.post {
+                target.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(120L).start()
+            }
+        }
+        return job
     }
 }

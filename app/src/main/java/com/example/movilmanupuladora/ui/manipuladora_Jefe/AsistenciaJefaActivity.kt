@@ -1,5 +1,7 @@
 package com.example.movilmanupuladora.ui.manipuladora_Jefe
 
+import com.example.movilmanupuladora.utils.PailaLoaderHelper
+
 import android.app.AlertDialog
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -124,9 +126,20 @@ class AsistenciaJefaActivity : AppCompatActivity() {
     }
 
     private fun cargarAsistenciaDelBackend() {
+        val hayDatosPrevios = (primariaManana + secundariaManana + primariaTarde + secundariaTarde) > 0 ||
+                SedeContratoManager.obtenerJornadasActivas(this).isNotEmpty()
+        if (!hayDatosPrevios) {
+            PailaLoaderHelper.mostrar(this, "Cargando asistencia...")
+        }
         lifecycleScope.launch {
             try {
                 sessionManager.fetchAuthToken()
+                try {
+                    val sedeIdSync = SedeContratoManager.resolverIdSedeEfectivo(sessionManager)
+                    SedeContratoManager.sincronizarSeccionesContrato(this@AsistenciaJefaActivity, sedeIdSync)
+                    aplicarJornadasPermitidasContrato()
+                    actualizarInterfaz()
+                } catch (_: Exception) { }
 
                 // Cargar lo guardado localmente para ESA fecha y jornada (sin inyectar datos de Turnos)
                 primariaManana = AsistenciaManager.obtenerPrimariaFechaJornada(this@AsistenciaJefaActivity, fechaHoy, "MANANA")
@@ -248,6 +261,8 @@ class AsistenciaJefaActivity : AppCompatActivity() {
                 actualizarInterfaz()
             } catch (e: Exception) {
                 actualizarInterfaz()
+            } finally {
+                PailaLoaderHelper.ocultar(this@AsistenciaJefaActivity)
             }
         }
     }
@@ -504,10 +519,44 @@ class AsistenciaJefaActivity : AppCompatActivity() {
             txtGramajeCalc.text = String.format(Locale.US, "Gramaje total estimado: %.1f kg a cocinar", gramajeKg)
         }
 
+        val idSedeTope = SedeContratoManager.resolverIdSedeEfectivo(SessionManager(this))
+        val etiquetasTope = mapOf(
+            "jar" to "Preescolar", "p1" to "Primero", "p2" to "Segundo",
+            "p3" to "Tercero", "p4" to "Cuarto", "p5" to "Quinto",
+            "s6" to "Sexto", "s7" to "Séptimo", "s8" to "Octavo",
+            "s9" to "Noveno", "s10" to "Décimo", "s11" to "Once"
+        )
+        var ultimoAvisoTope = ""
+
         val watcher = object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 recalcularCalculosModal()
+                val actuales = mapOf(
+                    "jar" to (edtJardin.text.toString().trim().toIntOrNull() ?: 0),
+                    "p1" to (edtP1.text.toString().trim().toIntOrNull() ?: 0),
+                    "p2" to (edtP2.text.toString().trim().toIntOrNull() ?: 0),
+                    "p3" to (edtP3.text.toString().trim().toIntOrNull() ?: 0),
+                    "p4" to (edtP4.text.toString().trim().toIntOrNull() ?: 0),
+                    "p5" to (edtP5.text.toString().trim().toIntOrNull() ?: 0),
+                    "s6" to (edtS6.text.toString().trim().toIntOrNull() ?: 0),
+                    "s7" to (edtS7.text.toString().trim().toIntOrNull() ?: 0),
+                    "s8" to (edtS8.text.toString().trim().toIntOrNull() ?: 0),
+                    "s9" to (edtS9.text.toString().trim().toIntOrNull() ?: 0),
+                    "s10" to (edtS10.text.toString().trim().toIntOrNull() ?: 0),
+                    "s11" to (edtS11.text.toString().trim().toIntOrNull() ?: 0)
+                )
+                for ((clave, cant) in actuales) {
+                    val tope = SedeContratoManager.obtenerTopeCupoGrado(this@AsistenciaJefaActivity, idSedeTope, jornadaActual, clave)
+                    if (tope != null && cant > tope) {
+                        val msg = "Máx. $tope cupos en ${etiquetasTope[clave] ?: clave}"
+                        if (msg != ultimoAvisoTope) {
+                            ultimoAvisoTope = msg
+                            mostrarAlertaTopeSuperiorDerecha(msg)
+                        }
+                        break
+                    }
+                }
             }
             override fun afterTextChanged(s: Editable?) {}
         }
@@ -593,15 +642,11 @@ class AsistenciaJefaActivity : AppCompatActivity() {
                 val tope = com.example.movilmanupuladora.utils.SedeContratoManager
                     .obtenerTopeCupoGrado(this, idSedeAct, jornadaActual, clave)
                 if (tope != null && cant > tope) {
-                    excedidos.add("${etiquetasGrado[clave] ?: clave}: ingresaste $cant y el contrato autoriza máximo $tope")
+                    excedidos.add("Máx. $tope cupos en ${etiquetasGrado[clave] ?: clave}")
                 }
             }
             if (excedidos.isNotEmpty()) {
-                AlertDialog.Builder(this)
-                    .setTitle("Supera los cupos del contrato (${obtenerNombreJornada()})")
-                    .setMessage("No puedes registrar más niños de los autorizados por grado:\n\n• " + excedidos.joinToString("\n• "))
-                    .setPositiveButton("Corregir", null)
-                    .show()
+                mostrarAlertaTopeSuperiorDerecha(excedidos.first())
                 return@setOnClickListener
             }
 
@@ -810,6 +855,88 @@ class AsistenciaJefaActivity : AppCompatActivity() {
                     "Guardado local, error de conexión: ${e.message}",
                     Toast.LENGTH_LONG
                 ).show()
+            }
+        }
+    }
+
+    private var alertaTopePopup: android.widget.PopupWindow? = null
+
+    private fun mostrarAlertaTopeSuperiorDerecha(mensaje: String) {
+        if (isFinishing || isDestroyed) return
+        alertaTopePopup?.dismiss()
+
+        val card = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dpToPx(10f), dpToPx(8f), dpToPx(14f), dpToPx(8f))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor("#FFFFFF"))
+                cornerRadius = dpToPx(14f).toFloat()
+                setStroke(dpToPx(1f), Color.parseColor("#FDE68A"))
+            }
+            elevation = dpToPx(8f).toFloat()
+        }
+
+        val icono = TextView(this).apply {
+            text = "!"
+            gravity = android.view.Gravity.CENTER
+            setTextColor(Color.parseColor("#B45309"))
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.parseColor("#FEF3C7"))
+            }
+            layoutParams = android.widget.LinearLayout.LayoutParams(dpToPx(24f), dpToPx(24f)).apply {
+                marginEnd = dpToPx(8f)
+            }
+        }
+
+        val textos = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+        val lblTitulo = TextView(this).apply {
+            text = "Cupo excedido"
+            setTextColor(Color.parseColor("#92400E"))
+            textSize = 11.5f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val lblDetalle = TextView(this).apply {
+            text = mensaje
+            setTextColor(Color.parseColor("#475569"))
+            textSize = 11f
+        }
+        textos.addView(lblTitulo)
+        textos.addView(lblDetalle)
+        card.addView(icono)
+        card.addView(textos)
+
+        val popup = android.widget.PopupWindow(
+            card,
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+            false
+        ).apply {
+            isOutsideTouchable = true
+        }
+
+        window.decorView.post {
+            if (!isFinishing && !isDestroyed) {
+                card.alpha = 0f
+                card.translationX = dpToPx(24f).toFloat()
+                popup.showAtLocation(
+                    window.decorView,
+                    android.view.Gravity.TOP or android.view.Gravity.END,
+                    dpToPx(12f),
+                    dpToPx(44f)
+                )
+                card.animate().alpha(1f).translationX(0f).setDuration(180L).start()
+                alertaTopePopup = popup
+                card.postDelayed({
+                    if (alertaTopePopup === popup && popup.isShowing) {
+                        popup.dismiss()
+                    }
+                }, 2500L)
             }
         }
     }

@@ -14,6 +14,7 @@ object SedeContratoManager {
     private const val KEY_JORNADAS = "jornadas_activas"
     private const val KEY_CUPOS = "cupos_sede"
     private const val KEY_CONTRATO_NUMERO = "contrato_numero"
+    private const val KEY_CONTRATO_ID = "contrato_id"
 
     fun resolverIdSedeEfectivo(sessionManager: SessionManager, idSedeParam: Int = 0): Int {
         val idGuardado = sessionManager.getSedeId()
@@ -120,7 +121,9 @@ object SedeContratoManager {
      * Sincroniza en tiempo real las secciones de menú y cupos asignados a la sede desde el backend.
      * Cero datos quemados: consulta configuración de sede, contratos, distribución por sede y contratos-secciones-menu.
      */
-    suspend fun sincronizarSeccionesContrato(context: Context, idSede: Int): Set<String> = withContext(Dispatchers.IO) {
+    private val ultimaSyncPorSede = mutableMapOf<String, Long>()
+
+    suspend fun sincronizarSeccionesContrato(context: Context, idSede: Int, forzar: Boolean = false): Set<String> = withContext(Dispatchers.IO) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         try {
             val sessionManager = SessionManager(context)
@@ -130,6 +133,13 @@ object SedeContratoManager {
             val nombreSedeUser = sessionManager.getSedeNombre()?.trim().orEmpty().lowercase()
             val idInstitucionUser = sessionManager.getInstitucionId()
             val nombreInstUser = sessionManager.getInstitucionNombre()?.trim().orEmpty().lowercase()
+
+            val claveThrottle = "${idInstitucionUser}_${if (idEfectivo > 0) idEfectivo else nombreSedeUser}"
+            val ahoraMs = System.currentTimeMillis()
+            val ultimaMs = ultimaSyncPorSede[claveThrottle] ?: 0L
+            if (!forzar && (ahoraMs - ultimaMs) < 45_000L && obtenerSeccionesActivas(context).isNotEmpty()) {
+                return@withContext obtenerSeccionesActivas(context)
+            }
 
             // 0. Si no tenemos el id_sede numérico, intentar resolverlo dinámicamente desde /api/sedes/
             if (idEfectivo <= 0 && nombreSedeUser.isNotEmpty()) {
@@ -173,6 +183,7 @@ object SedeContratoManager {
             val claveJornadasSede = "${KEY_JORNADAS}_${if (idEfectivo > 0) idEfectivo else nombreSedeUser}"
             val claveCuposSede = "${KEY_CUPOS}_${if (idEfectivo > 0) idEfectivo else nombreSedeUser}"
             val claveContratoSede = "${KEY_CONTRATO_NUMERO}_${if (idEfectivo > 0) idEfectivo else nombreSedeUser}"
+            val claveContratoIdSede = "${KEY_CONTRATO_ID}_${if (idEfectivo > 0) idEfectivo else nombreSedeUser}"
             val setNombres = mutableSetOf<String>()
             val jornadasEncontradas = mutableSetOf<String>()
 
@@ -312,6 +323,29 @@ object SedeContratoManager {
                                         }
                                         edGrados.putBoolean("cupo_grado_${idEfectivo}_ACTIVO", hayDesgloseGrados)
                                         edGrados.apply()
+                                    }
+
+                                    // Registrar jornadas reales habilitadas para esta sede en el contrato
+                                    if (leerBooleanSeguro(sObj, "jornada_manana")) jornadasEncontradas.add("Mañana")
+                                    if (leerBooleanSeguro(sObj, "jornada_tarde")) jornadasEncontradas.add("Tarde")
+                                    if (sObj.has("jornadas") && sObj.get("jornadas").isJsonArray) {
+                                        for (jEl in sObj.getAsJsonArray("jornadas")) {
+                                            val jNom = when {
+                                                jEl.isJsonPrimitive -> jEl.asString
+                                                jEl.isJsonObject -> leerStringSeguro(jEl.asJsonObject, "nombre_jornada", "nombre")
+                                                else -> ""
+                                            }.lowercase()
+                                            if (jNom.contains("mañan") || jNom.contains("manan")) jornadasEncontradas.add("Mañana")
+                                            if (jNom.contains("tard")) jornadasEncontradas.add("Tarde")
+                                        }
+                                    }
+                                    if (sObj.has("grados") && sObj.get("grados").isJsonArray) {
+                                        for (gEl in sObj.getAsJsonArray("grados")) {
+                                            if (!gEl.isJsonObject) continue
+                                            val gO = gEl.asJsonObject
+                                            if (leerIntSeguro(gO, "cupos_manana") > 0) jornadasEncontradas.add("Mañana")
+                                            if (leerIntSeguro(gO, "cupos_tarde") > 0) jornadasEncontradas.add("Tarde")
+                                        }
                                     }
 
                                     if (sObj.has("secciones_ids") && sObj.get("secciones_ids").isJsonArray) {
@@ -476,13 +510,16 @@ object SedeContratoManager {
 
                     // Si este último contrato aplicable a la sede ya tiene sus secciones definidas, nos quedamos SOLO con las de este contrato
                     if (aplicaASede) {
+                        val editorContrato = prefs.edit()
+                            .putInt(KEY_CONTRATO_ID, idContrato)
+                            .putInt(claveContratoIdSede, idContrato)
                         val numContrato = leerStringSeguro(cObj, "numero_cor", "codigo", "numero_contrato")
                         if (numContrato.isNotBlank()) {
-                            prefs.edit()
+                            editorContrato
                                 .putString(KEY_CONTRATO_NUMERO, numContrato)
                                 .putString(claveContratoSede, numContrato)
-                                .apply()
                         }
+                        editorContrato.apply()
                     }
 
                     if (aplicaASede && seccionesEsteContrato.isNotEmpty()) {
@@ -587,6 +624,7 @@ object SedeContratoManager {
                 }
             }
 
+            ultimaSyncPorSede[claveThrottle] = System.currentTimeMillis()
             if (setNombres.isNotEmpty()) {
                 prefs.edit().putStringSet(claveSede, setNombres).apply()
                 return@withContext setNombres
@@ -639,6 +677,19 @@ object SedeContratoManager {
         val claveContratoSede = "${KEY_CONTRATO_NUMERO}_${if (idEfectivo > 0) idEfectivo else sedeNom}"
         return prefs.getString(claveContratoSede, null)?.takeIf { it.isNotBlank() }
             ?: prefs.getString(KEY_CONTRATO_NUMERO, null)?.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * Retorna el ID del contrato PAE vigente asignado a la sede actual.
+     */
+    fun obtenerIdContrato(context: Context): Int {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val sessionManager = SessionManager(context)
+        val idEfectivo = resolverIdSedeEfectivo(sessionManager)
+        val sedeNom = sessionManager.getSedeNombre()?.trim().orEmpty().lowercase()
+        val claveContratoIdSede = "${KEY_CONTRATO_ID}_${if (idEfectivo > 0) idEfectivo else sedeNom}"
+        val idSede = prefs.getInt(claveContratoIdSede, 0)
+        return if (idSede > 0) idSede else prefs.getInt(KEY_CONTRATO_ID, 0)
     }
 
     /**

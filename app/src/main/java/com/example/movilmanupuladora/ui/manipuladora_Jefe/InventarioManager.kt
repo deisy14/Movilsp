@@ -1,7 +1,9 @@
 package com.example.movilmanupuladora.ui.manipuladora_Jefe
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.example.movilmanupuladora.R
+import com.example.movilmanupuladora.utils.SessionManager
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 
@@ -11,12 +13,25 @@ object InventarioManager {
     private const val PREFS_NAME = "INVENTARIO_JEFA_PREFS"
     private const val KEY_PRODUCTOS = "PRODUCTOS_ADMIN_LIST"
 
+    private fun getPrefs(context: Context): SharedPreferences {
+        val sm = SessionManager(context)
+        val instId = sm.getInstitucionId()
+        val sedeId = sm.getSedeId()
+        val userId = sm.getUserId()
+        val nombre = if (userId > 0) {
+            "${PREFS_NAME}_${instId}_${sedeId}_${userId}"
+        } else {
+            PREFS_NAME
+        }
+        return context.getSharedPreferences(nombre, Context.MODE_PRIVATE)
+    }
+
     // =========================================================
     // PRODUCTOS ADMIN EN PERSISTENCIA LOCAL
     // =========================================================
 
     fun obtenerProductos(context: Context): MutableList<ProductoAdmin> {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getPrefs(context)
         val json = prefs.getString(KEY_PRODUCTOS, null)
         if (!json.isNullOrBlank()) {
             try {
@@ -29,8 +44,13 @@ object InventarioManager {
     }
 
     fun guardarProductos(context: Context, lista: List<ProductoAdmin>) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getPrefs(context)
         prefs.edit().putString(KEY_PRODUCTOS, gson.toJson(lista)).apply()
+    }
+
+    fun limpiarProductos(context: Context) {
+        getPrefs(context).edit().clear().apply()
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
     }
 
     /**

@@ -1,5 +1,7 @@
 package com.example.movilmanupuladora.ui.manipuladora_Jefe
 
+import com.example.movilmanupuladora.utils.PailaLoaderHelper
+
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.graphics.Color
@@ -116,10 +118,21 @@ class ManipuladorasJefaActivity : AppCompatActivity() {
         val idSede = sessionManager.getSedeId().takeIf { it > 0 }
         val sedeNombre = sessionManager.getSedeNombre()
 
+        if (ManipuladorasManager.obtenerManipuladoras().isEmpty()) {
+            PailaLoaderHelper.mostrar(this, "Cargando turnos...")
+        }
         lifecycleScope.launch {
             try {
-                ManipuladorasManager.cargarDesdeBackend(this@ManipuladorasJefaActivity, idSede, sedeNombre)
+                val sedeIdSync = SedeContratoManager.resolverIdSedeEfectivo(sessionManager)
+                SedeContratoManager.sincronizarSeccionesContrato(this@ManipuladorasJefaActivity, sedeIdSync)
             } catch (_: Exception) { }
+            aplicarJornadasPermitidasContrato()
+            actualizarUIJornada()
+            try {
+                ManipuladorasManager.cargarDesdeBackend(this@ManipuladorasJefaActivity, idSede, sedeNombre)
+            } catch (_: Exception) { } finally {
+                PailaLoaderHelper.ocultar(this@ManipuladorasJefaActivity)
+            }
             cargarManipuladorasDeSede()
             verificarEstadoTurnoDeSeleccionada()
         }
@@ -373,6 +386,20 @@ class ManipuladorasJefaActivity : AppCompatActivity() {
     // =========================================================================
 
     private fun configurarJornada() {
+        aplicarJornadasPermitidasContrato()
+
+        binding.cardJornadaManana.setOnClickListener {
+            if (validarPermisoEdicion()) seleccionarJornada("Mañana")
+        }
+        binding.cardJornadaTarde.setOnClickListener {
+            if (validarPermisoEdicion()) seleccionarJornada("Tarde")
+        }
+        binding.cardJornadaAmbas.setOnClickListener {
+            if (validarPermisoEdicion()) seleccionarJornada("Ambas")
+        }
+    }
+
+    private fun aplicarJornadasPermitidasContrato() {
         val jornadas = SedeContratoManager.obtenerJornadasActivas(this)
         val tieneManana = jornadas.any { it.contains("mañan", ignoreCase = true) || it.contains("manan", ignoreCase = true) }
         val tieneTarde = jornadas.any { it.contains("tard", ignoreCase = true) }
@@ -387,16 +414,10 @@ class ManipuladorasJefaActivity : AppCompatActivity() {
             binding.cardJornadaTarde.visibility = View.VISIBLE
             binding.cardJornadaAmbas.visibility = View.GONE
             jornadaSeleccionada = "Tarde"
-        }
-
-        binding.cardJornadaManana.setOnClickListener {
-            if (validarPermisoEdicion()) seleccionarJornada("Mañana")
-        }
-        binding.cardJornadaTarde.setOnClickListener {
-            if (validarPermisoEdicion()) seleccionarJornada("Tarde")
-        }
-        binding.cardJornadaAmbas.setOnClickListener {
-            if (validarPermisoEdicion()) seleccionarJornada("Ambas")
+        } else {
+            binding.cardJornadaManana.visibility = View.VISIBLE
+            binding.cardJornadaTarde.visibility = View.VISIBLE
+            binding.cardJornadaAmbas.visibility = View.VISIBLE
         }
     }
 

@@ -239,14 +239,29 @@
             android:paddingTop="4dp"
             android:paddingBottom="24dp">
 
-            <ProgressBar
+            <LinearLayout
                 android:id="@+id/progressInventario"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:layout_marginVertical="24dp"
-                android:indeterminateTint="#F4B41F"
-                android:visibility="gone" />
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingVertical="20dp"
+                android:visibility="gone">
+
+                <com.example.movilmanupuladora.ui.manipuladora.PailaSazonandoView
+                    android:layout_width="116dp"
+                    android:layout_height="104dp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Cargando inventario..."
+                    android:textColor="#2B5424"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold" />
+
+            </LinearLayout>
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvProductosAdmin"

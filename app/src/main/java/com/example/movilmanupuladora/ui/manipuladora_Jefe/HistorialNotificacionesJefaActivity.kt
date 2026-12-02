@@ -97,31 +97,42 @@ class HistorialNotificacionesJefaActivity : AppCompatActivity() {
                     notif.leida || NotificacionesJefaManager.esLeida(this, notif.id)
                 }
 
+                val esManipuladoraRel = notif.categoria.equals("equipo", ignoreCase = true) ||
+                        notif.categoria.equals("asistencia", ignoreCase = true) ||
+                        notif.categoria.contains("preparacion", ignoreCase = true) ||
+                        textoCompleto.contains("manipuladora", ignoreCase = true) ||
+                        textoCompleto.contains("equipo", ignoreCase = true) ||
+                        textoCompleto.contains("preparaci", ignoreCase = true)
+
                 val density = resources.displayMetrics.density
                 if (esLeida) {
                     itemBinding.cardItemNotificacion.setCardBackgroundColor(Color.parseColor("#FFFFFF"))
                     itemBinding.cardItemNotificacion.strokeColor = Color.parseColor("#F1F5F9")
                     itemBinding.cardItemNotificacion.strokeWidth = (1 * density).toInt()
+                } else if (esManipuladoraRel) {
+                    // Verde suave para notificaciones relacionadas con manipuladoras
+                    itemBinding.cardItemNotificacion.setCardBackgroundColor(Color.parseColor("#F0FDF4"))
+                    itemBinding.cardItemNotificacion.strokeColor = Color.parseColor("#BBF7D0")
+                    itemBinding.cardItemNotificacion.strokeWidth = (1.5f * density).toInt()
                 } else {
-                    // Efecto amarillito suave para notificaciones nuevas/no leídas
+                    // Amarillo suave para notificaciones relacionadas con supervisor
                     itemBinding.cardItemNotificacion.setCardBackgroundColor(Color.parseColor("#FEFCE8"))
                     itemBinding.cardItemNotificacion.strokeColor = Color.parseColor("#FDE68A")
                     itemBinding.cardItemNotificacion.strokeWidth = (1.5f * density).toInt()
                 }
 
-                val colorBarra = when {
-                    esLeida -> "#F4B41F"
-                    esEntrega -> "#F4B41F"
-                    notif.categoria.equals("equipo", ignoreCase = true) -> "#3B82F6"
-                    notif.categoria.equals("asistencia", ignoreCase = true) -> "#10B981"
-                    else -> "#F4B41F"
-                }
+                val colorBarra = if (esManipuladoraRel) "#2B5424" else "#F4B41F"
                 itemBinding.viewBarraAcento.setBackgroundColor(Color.parseColor(colorBarra))
 
                 // Pill de estado (Nueva / Leída / Importante / Informativa)
                 when {
                     esLeida -> {
                         itemBinding.badgeEstadoNotif.text = "Leída"
+                        itemBinding.badgeEstadoNotif.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#DCFCE7"))
+                        itemBinding.badgeEstadoNotif.setTextColor(Color.parseColor("#166534"))
+                    }
+                    esManipuladoraRel -> {
+                        itemBinding.badgeEstadoNotif.text = if (textoCompleto.contains("equipo", ignoreCase = true)) "Equipo" else "Manipuladoras"
                         itemBinding.badgeEstadoNotif.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#DCFCE7"))
                         itemBinding.badgeEstadoNotif.setTextColor(Color.parseColor("#166534"))
                     }
@@ -136,9 +147,9 @@ class HistorialNotificacionesJefaActivity : AppCompatActivity() {
                         itemBinding.badgeEstadoNotif.setTextColor(Color.parseColor("#92400E"))
                     }
                     else -> {
-                        itemBinding.badgeEstadoNotif.text = "Informativa"
-                        itemBinding.badgeEstadoNotif.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#E2E8F0"))
-                        itemBinding.badgeEstadoNotif.setTextColor(Color.parseColor("#475569"))
+                        itemBinding.badgeEstadoNotif.text = "Supervisor"
+                        itemBinding.badgeEstadoNotif.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#FEF3C7"))
+                        itemBinding.badgeEstadoNotif.setTextColor(Color.parseColor("#92400E"))
                     }
                 }
 
