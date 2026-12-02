@@ -762,15 +762,15 @@
 
             </LinearLayout>
 
-            <!-- BOTÓN CONFIRMAR Y GUARDAR SELECCIÓN -->
+            <!-- BOTÓN PROGRAMAR MENÚ (AMARILLO ÚNICO) -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnGuardarSeleccion"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
                 android:layout_marginTop="20dp"
-                android:layout_marginBottom="12dp"
+                android:layout_marginBottom="28dp"
                 android:backgroundTint="#F4B41F"
-                android:text="Confirmar y guardar selección"
+                android:text="Programar menú"
                 android:textAllCaps="false"
                 android:textColor="#1E293B"
                 android:textSize="15sp"
@@ -778,18 +778,19 @@
                 app:cornerRadius="14dp"
                 app:elevation="3dp" />
 
-            <!-- BOTÓN ENVIAR PROGRAMACIÓN AL SUPERVISOR -->
+            <!-- BOTÓN OCULTO (antes envío al supervisor) -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnEnviarProgramacionSupervisor"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
                 android:layout_marginBottom="28dp"
                 android:backgroundTint="#166534"
-                android:text="Enviar programación al supervisor"
+                android:text="Programar menú"
                 android:textAllCaps="false"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp"
                 android:textStyle="bold"
+                android:visibility="gone"
                 app:cornerRadius="14dp"
                 app:elevation="3dp" />
 

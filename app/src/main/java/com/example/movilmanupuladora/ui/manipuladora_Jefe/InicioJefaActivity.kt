@@ -138,7 +138,8 @@ class InicioJefaActivity : AppCompatActivity() {
         actualizarBadgeNotificaciones()
         cargarAsistenciaDelBackend()
         lifecycleScope.launch {
-            val idSede = sessionManager.getSedeId().takeIf { it > 0 }
+            val idSede = SedeContratoManager.resolverIdSedeEfectivo(sessionManager)
+                .takeIf { it > 0 } ?: sessionManager.getSedeId().takeIf { it > 0 }
             val sedeNombre = sessionManager.getSedeNombre()
             // Lanzar todas las sincronizaciones en paralelo real (sin duplicar llamadas ni encadenar en serie)
             launch {
@@ -155,23 +156,10 @@ class InicioJefaActivity : AppCompatActivity() {
             }
             launch {
                 try {
-                    val secciones = SedeContratoManager.sincronizarSeccionesContrato(this@InicioJefaActivity, idSede ?: 0)
+                    SedeContratoManager.sincronizarSeccionesContrato(this@InicioJefaActivity, idSede ?: 0)
                     actualizarResumen()
                     actualizarPlatosVisuales()
-                    if (secciones.isEmpty()) {
-                        Toast.makeText(
-                            this@InicioJefaActivity,
-                            "No se pudieron cargar los servicios",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                } catch (_: Exception) {
-                    Toast.makeText(
-                        this@InicioJefaActivity,
-                        "No se pudieron cargar los servicios",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
+                } catch (_: Exception) { }
             }
             launch {
                 try {
@@ -254,7 +242,7 @@ class InicioJefaActivity : AppCompatActivity() {
             if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
         }
 
-        binding.txtFechaSeleccionadaBanner.text = "Programar siguiente semana"
+        binding.txtFechaSeleccionadaBanner.text = "Programar menú"
         binding.txtFechaResumenDia.text = textoFecha
 
         actualizarPlatosVisuales()
@@ -300,10 +288,9 @@ class InicioJefaActivity : AppCompatActivity() {
     ) {
         val nombre = sessionManager.getPlatoDiaServicio(this, fechaClave, servicio)
         val estadoMenu = sessionManager.getEstadoMenuDiaServicio(this, fechaClave, servicio)
-        val estaAprobado = estadoMenu.equals("Aprobado", ignoreCase = true) ||
-                estadoMenu.equals("Aprobada", ignoreCase = true)
+        val estaRechazado = estadoMenu.contains("rechaz", ignoreCase = true)
 
-        if (!nombre.isNullOrBlank() && estaAprobado) {
+        if (!nombre.isNullOrBlank() && !estaRechazado) {
             val misDelServ = com.example.movilmanupuladora.utils.PreparacionSyncManager
                 .obtenerMisAsignaciones(this)
                 .filter { it.servicio.equals(servicio, ignoreCase = true) }
@@ -466,8 +453,22 @@ class InicioJefaActivity : AppCompatActivity() {
         )
 
         val seccionesActivas = SedeContratoManager.obtenerSeccionesActivas(this)
-        acomodarTarjetasSegunSecciones(seccionesActivas)
-        aplicarEstiloFinDeSemana(esFinDeSemana, etiquetaUltimoDia)
+        val serviciosEvaluar = if (seccionesActivas.isNotEmpty()) seccionesActivas else setOf("Desayuno", "Almuerzo", "Merienda")
+        val hayAlgunMenuProgramado = serviciosEvaluar.any { serv ->
+            val p = sessionManager.getPlatoDiaServicio(this, fechaClave, serv)
+            val est = sessionManager.getEstadoMenuDiaServicio(this, fechaClave, serv)
+            !p.isNullOrBlank() && !est.contains("rechaz", ignoreCase = true)
+        }
+
+        if (!hayAlgunMenuProgramado) {
+            binding.scrollMenusAsignados.visibility = View.GONE
+            binding.layoutSinMenuPaila.visibility = View.VISIBLE
+        } else {
+            binding.layoutSinMenuPaila.visibility = View.GONE
+            binding.scrollMenusAsignados.visibility = View.VISIBLE
+            acomodarTarjetasSegunSecciones(seccionesActivas)
+            aplicarEstiloFinDeSemana(esFinDeSemana, etiquetaUltimoDia)
+        }
     }
 
     /**
@@ -575,12 +576,14 @@ class InicioJefaActivity : AppCompatActivity() {
             abrirBottomSheetMiPreparacion()
         }
 
-        // Clic en "Programar siguiente semana" -> Abre PlanificacionSemanalJefaActivity en la próxima semana
+        // Clic en "Programar menú" -> Abre PlanificacionSemanalJefaActivity en la semana actual sin animación
         binding.bannerCalendarioMes.setOnClickListener {
             val intent = Intent(this, PlanificacionSemanalJefaActivity::class.java).apply {
-                putExtra("semana_offset", 1)
+                putExtra("semana_offset", 0)
             }
             startActivity(intent)
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
         }
 
         // Clic en "Registra la asistencia" -> Abre AsistenciaJefaActivity

@@ -29,6 +29,30 @@ import kotlinx.coroutines.withContext
 
 class InventarioJefaActivity : AppCompatActivity() {
 
+    companion object {
+        private const val TTL_CACHE_MS = 2 * 60 * 1000L
+
+        private var cachedScopeKey: String = ""
+        private var cachedCatalogsTimeMs: Long = 0L
+        private var cachedProductosTimeMs: Long = 0L
+
+        private var cachedCategorias: Map<Int, String> = emptyMap()
+        private var cachedUnidades: Map<Int, String> = emptyMap()
+        private var cachedIngredientes: Map<Int, com.example.movilmanupuladora.data.model.Ingrediente> = emptyMap()
+        private var cachedProductos: List<ProductoAdmin> = emptyList()
+
+        @JvmStatic
+        fun invalidarCache() {
+            cachedScopeKey = ""
+            cachedCatalogsTimeMs = 0L
+            cachedProductosTimeMs = 0L
+            cachedCategorias = emptyMap()
+            cachedUnidades = emptyMap()
+            cachedIngredientes = emptyMap()
+            cachedProductos = emptyList()
+        }
+    }
+
     private lateinit var binding: ActivityInventarioJefaBinding
     private lateinit var adapter: ProductoAdminAdapter
     private lateinit var sessionManager: SessionManager
@@ -96,8 +120,16 @@ class InventarioJefaActivity : AppCompatActivity() {
     }
 
     private fun configurarHeader() {
-        val sedeNombre = sessionManager.getSedeNombre()?.takeIf { it.isNotBlank() } ?: "Sede asignada"
-        binding.txtJornadaTitulo.text = sedeNombre
+        val instNombre = sessionManager.getInstitucionNombre()?.trim().orEmpty()
+        val sedeNombre = sessionManager.getSedeNombre()?.trim().orEmpty()
+        val textoIeSede = when {
+            instNombre.isNotBlank() && sedeNombre.isNotBlank() &&
+                !sedeNombre.contains(instNombre, ignoreCase = true) -> "$instNombre · $sedeNombre"
+            sedeNombre.isNotBlank() -> sedeNombre
+            instNombre.isNotBlank() -> instNombre
+            else -> "Sede asignada"
+        }
+        binding.txtJornadaTitulo.text = textoIeSede
 
         val nombreUsuario = sessionManager.getUserName()?.trim().orEmpty()
         val iniciales = nombreUsuario
@@ -262,6 +294,7 @@ class InventarioJefaActivity : AppCompatActivity() {
             val nuevoValor = nuevoValorStr.toDoubleOrNull()
             if (nuevoValor != null && nuevoValor >= 0) {
                 producto.cantidad = nuevoValor
+                cachedProductosTimeMs = 0L
                 InventarioManager.guardarProductos(this, listaProductosAdmin)
                 adapter.actualizarLista(listaProductosAdmin)
                 actualizarEstadoVacio()
@@ -314,6 +347,33 @@ class InventarioJefaActivity : AppCompatActivity() {
      * e inventario real del backend, sin datos quemados.
      */
     private fun cargarDatosDesdeServidor() {
+        val sedeEfectiva = com.example.movilmanupuladora.utils.SedeContratoManager
+            .resolverIdSedeEfectivo(sessionManager)
+            .takeIf { it > 0 } ?: sessionManager.getSedeId()
+        val scopeKey = "${sessionManager.getInstitucionId()}_$sedeEfectiva"
+        val ahora = System.currentTimeMillis()
+
+        if (cachedScopeKey == scopeKey &&
+            cachedProductos.isNotEmpty() &&
+            (ahora - cachedProductosTimeMs) < TTL_CACHE_MS
+        ) {
+            binding.progressInventario.visibility = View.GONE
+            val cats = if (cachedCategorias.isNotEmpty()) {
+                cachedCategorias.values.filter { it.isNotBlank() }.distinct()
+            } else {
+                cachedProductos.map { it.categoria }.filter { it.isNotBlank() }.distinct()
+            }
+            categoriasBackend.clear()
+            categoriasBackend.addAll(cats)
+            renderizarCarruselCategorias(categoriasBackend)
+
+            listaProductosAdmin.clear()
+            listaProductosAdmin.addAll(cachedProductos.map { it.copy() })
+            adapter.actualizarLista(listaProductosAdmin)
+            actualizarEstadoVacio()
+            return
+        }
+
         if (listaProductosAdmin.isEmpty()) {
             binding.progressInventario.visibility = View.VISIBLE
         }
@@ -321,41 +381,70 @@ class InventarioJefaActivity : AppCompatActivity() {
             try {
                 SessionManager.getToken(this@InventarioJefaActivity)
 
-                val catDef = async { runCatching { RetrofitClient.apiService.obtenerCategoriasInventario() }.getOrNull() }
-                val unidDef = async { runCatching { RetrofitClient.apiService.obtenerUnidadesMedida() }.getOrNull() }
-                val ingDef = async { runCatching { RetrofitClient.apiService.obtenerIngredientes() }.getOrNull() }
+                val usarCatalogosCache = cachedCatalogsTimeMs > 0L &&
+                    (ahora - cachedCatalogsTimeMs) < TTL_CACHE_MS &&
+                    cachedCategorias.isNotEmpty() &&
+                    cachedUnidades.isNotEmpty() &&
+                    cachedIngredientes.isNotEmpty()
+
+                val catDef = if (usarCatalogosCache) null else async { runCatching { RetrofitClient.apiService.obtenerCategoriasInventario() }.getOrNull() }
+                val unidDef = if (usarCatalogosCache) null else async { runCatching { RetrofitClient.apiService.obtenerUnidadesMedida() }.getOrNull() }
+                val ingDef = if (usarCatalogosCache) null else async { runCatching { RetrofitClient.apiService.obtenerIngredientes() }.getOrNull() }
                 val invDef = async { runCatching { RetrofitClient.apiService.obtenerInventario() }.getOrNull() }
 
-                val catRes = catDef.await()
-                val unidRes = unidDef.await()
-                val ingRes = ingDef.await()
+                val catRes = catDef?.await()
+                val unidRes = unidDef?.await()
+                val ingRes = ingDef?.await()
                 val invRes = invDef.await()
 
-                val mapCategorias = if (catRes?.isSuccessful == true && !catRes.body().isNullOrEmpty()) {
+                val mapCategorias = if (usarCatalogosCache) {
+                    cachedCategorias
+                } else if (catRes?.isSuccessful == true && !catRes.body().isNullOrEmpty()) {
                     catRes.body()!!.associate { it.idCategoriaInventario to it.nombreCategoria.trim() }
                 } else {
-                    emptyMap()
+                    cachedCategorias.ifEmpty { emptyMap() }
                 }
 
-                val mapUnidades = if (unidRes?.isSuccessful == true && !unidRes.body().isNullOrEmpty()) {
+                val mapUnidades = if (usarCatalogosCache) {
+                    cachedUnidades
+                } else if (unidRes?.isSuccessful == true && !unidRes.body().isNullOrEmpty()) {
                     unidRes.body()!!.associate {
                         it.idUnidadMedida to (it.abreviatura?.takeIf { a -> a.isNotBlank() } ?: it.nombreUnidad)
                     }
                 } else {
-                    emptyMap()
+                    cachedUnidades.ifEmpty { emptyMap() }
                 }
 
-                val mapIngredientes = if (ingRes?.isSuccessful == true && !ingRes.body().isNullOrEmpty()) {
+                val mapIngredientes = if (usarCatalogosCache) {
+                    cachedIngredientes
+                } else if (ingRes?.isSuccessful == true && !ingRes.body().isNullOrEmpty()) {
                     ingRes.body()!!.associateBy { it.obtenerIdReal() }
                 } else {
-                    emptyMap()
+                    cachedIngredientes.ifEmpty { emptyMap() }
+                }
+
+                if (!usarCatalogosCache &&
+                    (mapCategorias.isNotEmpty() || mapUnidades.isNotEmpty() || mapIngredientes.isNotEmpty())
+                ) {
+                    cachedCategorias = mapCategorias
+                    cachedUnidades = mapUnidades
+                    cachedIngredientes = mapIngredientes
+                    cachedCatalogsTimeMs = System.currentTimeMillis()
                 }
 
                 val listaServidor = mutableListOf<ProductoAdmin>()
                 if (invRes?.isSuccessful == true && !invRes.body().isNullOrEmpty()) {
-                    val sedeIdActual = sessionManager.getSedeId().takeIf { it > 0 }
-                    val itemsInventario = invRes.body()!!.filter { inv ->
-                        sedeIdActual != null && inv.idSede == sedeIdActual
+                    val sedeIdActual = com.example.movilmanupuladora.utils.SedeContratoManager
+                        .resolverIdSedeEfectivo(sessionManager)
+                        .takeIf { it > 0 } ?: sessionManager.getSedeId().takeIf { it > 0 }
+                    val todosInv = invRes.body()!!
+                    val propiosSede = if (sedeIdActual != null) {
+                        todosInv.filter { it.idSede == sedeIdActual }
+                    } else emptyList()
+                    val itemsInventario = if (propiosSede.isNotEmpty()) {
+                        propiosSede
+                    } else {
+                        todosInv.filter { it.idSede == null }
                     }
 
                     for (inv in itemsInventario) {
@@ -386,20 +475,28 @@ class InventarioJefaActivity : AppCompatActivity() {
 
                         val imagenCloudinary = ingPorNombre?.imagenIngrediente?.takeIf { it.isNotBlank() }
 
-                        listaServidor.add(
-                            ProductoAdmin(
-                                id = idReal,
-                                idInventario = idReal,
-                                idIngrediente = idIng ?: ingPorNombre?.obtenerIdReal(),
-                                nombre = nombre,
-                                cantidad = stockServidor,
-                                unidadMedida = unidadStr,
-                                categoria = catNombre,
-                                descripcion = ingPorNombre?.descripcion ?: "",
-                                imagenRes = R.drawable.ic_food,
-                                imagenUrl = imagenCloudinary
+                        val nombreLimpio = InventarioManager.limpiarNombre(nombre)
+                        val existente = listaServidor.firstOrNull {
+                            InventarioManager.limpiarNombre(it.nombre).equals(nombreLimpio, ignoreCase = true)
+                        }
+                        if (existente != null) {
+                            existente.cantidad += stockServidor
+                        } else {
+                            listaServidor.add(
+                                ProductoAdmin(
+                                    id = idReal,
+                                    idInventario = idReal,
+                                    idIngrediente = idIng ?: ingPorNombre?.obtenerIdReal(),
+                                    nombre = nombreLimpio,
+                                    cantidad = stockServidor,
+                                    unidadMedida = unidadStr,
+                                    categoria = catNombre,
+                                    descripcion = ingPorNombre?.descripcion ?: "",
+                                    imagenRes = R.drawable.ic_food,
+                                    imagenUrl = imagenCloudinary
+                                )
                             )
-                        )
+                        }
                     }
                 }
 
@@ -436,6 +533,11 @@ class InventarioJefaActivity : AppCompatActivity() {
 
                     listaProductosAdmin.clear()
                     listaProductosAdmin.addAll(listaFinal)
+                    if (invRes?.isSuccessful == true) {
+                        cachedScopeKey = scopeKey
+                        cachedProductos = listaFinal.map { it.copy() }
+                        cachedProductosTimeMs = System.currentTimeMillis()
+                    }
                     InventarioManager.guardarProductos(this@InventarioJefaActivity, listaProductosAdmin)
 
                     adapter.actualizarLista(listaProductosAdmin)

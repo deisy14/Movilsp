@@ -109,10 +109,11 @@ class AsignarComponentesActivity : AppCompatActivity() {
         }
         lifecycleScope.launch {
             try {
-                val idSede = sessionManager.getSedeId().takeIf { it > 0 }
+                val idSede = SedeContratoManager.resolverIdSedeEfectivo(sessionManager)
+                    .takeIf { it > 0 } ?: sessionManager.getSedeId().takeIf { it > 0 }
                 val sedeNombre = sessionManager.getSedeNombre()
                 coroutineScope {
-                    val t1 = async { runCatching { SedeContratoManager.sincronizarSeccionesContrato(this@AsignarComponentesActivity, sessionManager.getSedeId()) } }
+                    val t1 = async { runCatching { SedeContratoManager.sincronizarSeccionesContrato(this@AsignarComponentesActivity, idSede ?: 0) } }
                     val t2 = async { runCatching { PreparacionSyncManager.sincronizarDesdeBackend(this@AsignarComponentesActivity) } }
                     val t3 = async { runCatching { ManipuladorasManager.cargarDesdeBackend(this@AsignarComponentesActivity, idSede, sedeNombre) } }
                     awaitAll(t1, t2, t3)
@@ -129,6 +130,8 @@ class AsignarComponentesActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         HeaderJefaHelper.actualizarBadge(this, binding.headerComponentes.root)
+        aplicarSeccionesPermitidasContrato()
+        cambiarServicio(servicioActual)
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -139,6 +142,7 @@ class AsignarComponentesActivity : AppCompatActivity() {
         }
         servicioActual = intent.getStringExtra("servicio") ?: servicioActual
         configurarFechaVisual()
+        aplicarSeccionesPermitidasContrato()
         cargarAsignacionesGuardadas()
         cambiarServicio(servicioActual)
     }

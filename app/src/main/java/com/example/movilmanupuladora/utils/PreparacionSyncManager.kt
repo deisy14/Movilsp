@@ -141,6 +141,14 @@ object PreparacionSyncManager {
     private const val TTL_MENUS_MS = 120_000L
     private const val TTL_PLATOS_MS = 300_000L
 
+    fun limpiarCacheEnMemoria() {
+        ultimaSyncBackendMs = 0L
+        ultimoScopeSync = ""
+        ultimaSyncMenusPorSede.clear()
+        platosCachePorSede.clear()
+        com.example.movilmanupuladora.ui.manipuladora_Jefe.InventarioJefaActivity.invalidarCache()
+    }
+
     private fun claveScopeSede(context: Context): String {
         val sm = SessionManager(context)
         val inst = sm.getInstitucionId()
@@ -189,9 +197,18 @@ object PreparacionSyncManager {
             }
             ultimoScopeSync = scopeActual
             SessionManager.getToken(context)
+            val idSedeSinc = SedeContratoManager.resolverIdSedeEfectivo(sm).takeIf { it > 0 }
             val resp = coroutineScope {
                 val turnosDef = async { RetrofitClient.apiService.obtenerTurnos() }
-                val manipDef = async { runCatching { ManipuladorasManager.cargarDesdeBackend() } }
+                val manipDef = async {
+                    runCatching {
+                        ManipuladorasManager.cargarDesdeBackend(
+                            context = context,
+                            idSedeJefa = idSedeSinc,
+                            sedeNombreJefa = sm.getSedeNombre()
+                        )
+                    }
+                }
                 val menusFechaDef = async { runCatching { sincronizarMenusPorFechaDesdeBackend(context, forzar = forzar) } }
                 val r = turnosDef.await()
                 manipDef.await()
@@ -580,10 +597,28 @@ object PreparacionSyncManager {
                     val idsJefasSede: Set<Int> = if (rolNorm.contains("jefa") || rolNorm.contains("jefe")) {
                         if (userIdActual > 0) setOf(userIdActual) else emptySet()
                     } else {
-                        listaManip
-                            .filter { m -> idSedeActual > 0 && m.idSede == idSedeActual }
+                        val sedeNomNorm = sessionMgr.getSedeNombre()?.trim()?.lowercase().orEmpty()
+                        val deManip = listaManip
+                            .filter { m ->
+                                (idSedeActual > 0 && m.idSede == idSedeActual) ||
+                                    (sedeNomNorm.isNotBlank() && m.sedeNombre?.trim()?.equals(sedeNomNorm, ignoreCase = true) == true)
+                            }
                             .mapNotNull { it.idUsuario.takeIf { id -> id > 0 } ?: it.id.takeIf { id -> id > 0 } }
                             .toSet()
+                        if (deManip.isNotEmpty()) {
+                            deManip
+                        } else {
+                            val uRes = runCatching { RetrofitClient.apiService.obtenerUsuarios() }.getOrNull()
+                            if (uRes != null && uRes.isSuccessful && uRes.body() != null) {
+                                uRes.body()!!
+                                    .filter { u ->
+                                        (idSedeActual > 0 && u.idSede == idSedeActual) ||
+                                            (sedeNomNorm.isNotBlank() && u.sedeNombre?.trim()?.equals(sedeNomNorm, ignoreCase = true) == true)
+                                    }
+                                    .mapNotNull { it.idUsuario?.takeIf { id -> id > 0 } }
+                                    .toSet()
+                            } else emptySet()
+                        }
                     }
                     val registrosHoy = resAsist.body()!!.filter { reg ->
                         if (!reg.fecha.trim().startsWith(fechaHoy)) return@filter false
@@ -979,7 +1014,7 @@ object PreparacionSyncManager {
         nombrePlato: String,
         idPlato: Int?,
         fecha: String? = null,
-        estadoMenu: String = "Pendiente"
+        estadoMenu: String = "Aprobado"
     ): Boolean = withContext(Dispatchers.IO) {
         try {
             val sessionMgr = SessionManager(context)
@@ -1763,6 +1798,7 @@ object PreparacionSyncManager {
             } ?: return@withContext false
 
             var sincronizados = 0
+            val clavesActivas = mutableSetOf<String>()
             for (el in arr) {
                 if (!el.isJsonObject) continue
                 val obj = el.asJsonObject
@@ -1842,6 +1878,13 @@ object PreparacionSyncManager {
                 }
 
                 if (nombrePlato.isNotBlank()) {
+                    clavesActivas.add("${mFecha}_${servicio.lowercase()}")
+                    val mNinos = if (obj.has("ninos_presentes") && obj.get("ninos_presentes").isJsonPrimitive) {
+                        try { obj.get("ninos_presentes").asInt } catch (_: Exception) { 0 }
+                    } else 0
+                    if (mNinos > 0) {
+                        sessionMgr.saveNinosPresentesMenuDia(context, mFecha, mNinos)
+                    }
                     val mEstado = if (obj.has("estado") && obj.get("estado").isJsonPrimitive) {
                         obj.get("estado").asString.trim()
                     } else "Pendiente"
@@ -1867,6 +1910,7 @@ object PreparacionSyncManager {
                     sincronizados++
                 }
             }
+            sessionMgr.reconciliarMenusSedeDesdeBackend(context, idSede, clavesActivas)
             ultimaSyncMenusPorSede[scopeKey] = System.currentTimeMillis()
             sincronizados > 0
         } catch (e: Exception) {

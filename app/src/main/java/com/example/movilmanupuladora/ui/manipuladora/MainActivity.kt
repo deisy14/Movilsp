@@ -22,10 +22,13 @@ import com.example.movilmanupuladora.databinding.PopupNotificacionesBinding
 import com.example.movilmanupuladora.ui.manipuladora_Jefe.AsistenciaManager
 import com.example.movilmanupuladora.ui.manipuladora_Jefe.InicioJefaActivity
 import com.example.movilmanupuladora.utils.NavigationHelper
+import com.example.movilmanupuladora.utils.SedeContratoManager
 import com.example.movilmanupuladora.utils.SessionManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -728,65 +731,65 @@ class MainActivity : AppCompatActivity() {
             try {
                 SessionManager.getToken(this@MainActivity)
 
-                if (!gradosCargados) {
-                    val gradosRes = asistenciaRepository.obtenerGrados()
-                    if (gradosRes.isSuccessful && !gradosRes.body().isNullOrEmpty()) {
-                        val listaGrados = gradosRes.body()!!
-                        idPrimariaCache = listaGrados.find { it.obtenerNombreReal().contains("primaria", ignoreCase = true) }?.obtenerIdReal() ?: 16
-                        idSecundariaCache = listaGrados.find { it.obtenerNombreReal().contains("secundaria", ignoreCase = true) }?.obtenerIdReal() ?: 19
-                        gradosCargados = true
-                    }
+                val sm = SessionManager(this@MainActivity)
+                val idSedeActual = SedeContratoManager.resolverIdSedeEfectivo(sm)
+                    .takeIf { it > 0 } ?: sm.getSedeId()
+                val sedeNomNorm = sm.getSedeNombre()?.trim()?.lowercase().orEmpty()
+
+                val (asistenciasRes, usuariosRes) = coroutineScope {
+                    val aDef = async { asistenciaRepository.obtenerAsistencias() }
+                    val uDef = async { runCatching { RetrofitClient.apiService.obtenerUsuarios() }.getOrNull() }
+                    Pair(aDef.await(), uDef.await())
                 }
 
-                val asistenciasRes = asistenciaRepository.obtenerAsistencias()
-                if (asistenciasRes.isSuccessful && !asistenciasRes.body().isNullOrEmpty()) {
+                if (asistenciasRes.isSuccessful && asistenciasRes.body() != null) {
                     val todas = asistenciasRes.body()!!
                     val fechaHoy = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
 
-                    // 1. Filtrar registros con la fecha de hoy (soporta variaciones de formato y ceros)
-                    val registrosFecha = todas.filter {
-                        val f = it.fecha.trim()
-                        f.startsWith(fechaHoy) || f.replace("-0", "-").startsWith(fechaHoy.replace("-0", "-"))
+                    // Identificar los usuarios pertenecientes a la sede actual (incluyendo su Jefa)
+                    val idsUsuariosSede: Set<Int> = if (usuariosRes != null && usuariosRes.isSuccessful && usuariosRes.body() != null) {
+                        usuariosRes.body()!!
+                            .filter { u ->
+                                val rolNom = u.nombreRol?.lowercase().orEmpty()
+                                val esAdmin = rolNom.contains("admin") || u.rol == 1 || u.rol == 2
+                                if (esAdmin) return@filter false
+                                (idSedeActual > 0 && u.idSede == idSedeActual) ||
+                                    (sedeNomNorm.isNotBlank() && u.sedeNombre?.trim()?.equals(sedeNomNorm, ignoreCase = true) == true)
+                            }
+                            .mapNotNull { it.idUsuario?.takeIf { id -> id > 0 } }
+                            .toSet()
+                    } else {
+                        emptySet()
                     }
 
-                    // 2. Sumar todos los grados de Primaria y Secundaria del día de hoy (tomando el más reciente por cada grado)
-                    val idsSecundaria = setOf(11, 21, 22, 23, 24, 25, idSecundariaCache)
-                    val porGradoHoy = registrosFecha
-                        .groupBy { it.obtenerIdGradoReal() }
-                        .mapValues { (_, regs) -> regs.maxByOrNull { it.obtenerIdReal() ?: 0 }?.ninosPresentes ?: 0 }
+                    // Filtrar registros de HOY pertenecientes a esta sede
+                    val registrosFecha = todas.filter { reg ->
+                        val f = reg.fecha.trim()
+                        val esHoy = f.startsWith(fechaHoy) || f.replace("-0", "-").startsWith(fechaHoy.replace("-0", "-"))
+                        if (!esHoy) return@filter false
+                        val regUid = reg.idUsuarioManipuladora ?: reg.usuarioManipuladora
+                        if (idsUsuariosSede.isNotEmpty()) {
+                            regUid != null && regUid in idsUsuariosSede
+                        } else {
+                            // Si no se pudieron resolver usuarios de la sede, no mezclar otras sedes
+                            false
+                        }
+                    }
 
+                    val porGrado = registrosFecha
+                        .groupBy { it.obtenerIdGradoReal() }
+                        .mapValues { (_, items) -> items.maxByOrNull { it.obtenerIdReal() ?: 0 }!!.ninosPresentes }
+
+                    val idsSecundaria = setOf(11, 21, 22, 23, 24, 25)
                     var totalPrimaria = 0
                     var totalSecundaria = 0
-                    for ((gid, cant) in porGradoHoy) {
-                        if (gid in idsSecundaria) {
-                            totalSecundaria += cant
-                        } else {
-                            totalPrimaria += cant
-                        }
+                    for ((gid, cant) in porGrado) {
+                        if (gid in idsSecundaria) totalSecundaria += cant else totalPrimaria += cant
                     }
+                    val totalEstudiantes = totalPrimaria + totalSecundaria
 
-                    var totalEstudiantes = totalPrimaria + totalSecundaria
-                    if (totalEstudiantes == 0 && registrosFecha.isNotEmpty()) {
-                        totalEstudiantes = registrosFecha.sumOf { it.ninosPresentes }
-                        totalPrimaria = (totalEstudiantes * 0.6).toInt()
-                        totalSecundaria = totalEstudiantes - totalPrimaria
-                    }
-
-                    if (totalEstudiantes == 0) {
-                        val totFecha = AsistenciaManager.obtenerTotalFecha(this@MainActivity, fechaHoy)
-                        if (totFecha > 0) {
-                            totalEstudiantes = totFecha
-                            totalPrimaria = AsistenciaManager.obtenerPrimariaFecha(this@MainActivity, fechaHoy)
-                            totalSecundaria = AsistenciaManager.obtenerSecundariaFecha(this@MainActivity, fechaHoy)
-                        }
-                    }
-
-                    // Solo actualizar la caché si el servidor devolvió datos reales de hoy (> 0)
                     if (totalEstudiantes > 0) {
-                        AsistenciaManager.guardarPrimaria(this@MainActivity, totalPrimaria)
-                        AsistenciaManager.guardarSecundaria(this@MainActivity, totalSecundaria)
-                        AsistenciaManager.guardarManana(this@MainActivity, totalEstudiantes)
-
+                        AsistenciaManager.sincronizarFechaDesdeBackend(this@MainActivity, fechaHoy, porGrado)
                         withContext(Dispatchers.Main) {
                             actualizarVistaAsistencia(
                                 primaria = totalPrimaria,
@@ -796,6 +799,9 @@ class MainActivity : AppCompatActivity() {
                             )
                         }
                     } else {
+                        if (idsUsuariosSede.isNotEmpty()) {
+                            AsistenciaManager.limpiarFecha(this@MainActivity, fechaHoy)
+                        }
                         withContext(Dispatchers.Main) {
                             cargarAsistenciaLocal()
                         }

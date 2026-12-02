@@ -11,6 +11,56 @@
     android:orientation="vertical"
     tools:context=".ui.manipuladora_Jefe.AsistenciaJefaActivity">
 
+    <!-- ENCABEZADO BLANCO FIJO -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#FFFFFF"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="20dp"
+        android:paddingTop="14dp"
+        android:paddingBottom="14dp">
+
+        <ImageButton
+            android:id="@+id/btnVolver"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_boton_volver_circular"
+            android:contentDescription="Volver"
+            android:elevation="1dp"
+            android:padding="10dp"
+            android:src="@drawable/ic_arrow_back"
+            app:tint="#1B3317" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="14dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/txtTituloAsistencia"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Registro de asistencia"
+                android:textColor="#1B3317"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/txtFechaAsistencia"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Viernes, 31 de octubre de 2026"
+                android:textColor="#64748B"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+    </LinearLayout>
+
     <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -24,61 +74,15 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingHorizontal="20dp"
-            android:paddingTop="14dp"
+            android:paddingTop="16dp"
             android:paddingBottom="32dp">
-
-            <!-- ENCABEZADO: Botón Volver Circular + Título y Fecha -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageButton
-                    android:id="@+id/btnVolver"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:background="@drawable/bg_boton_volver_circular"
-                    android:contentDescription="Volver"
-                    android:elevation="1dp"
-                    android:padding="10dp"
-                    android:src="@drawable/ic_arrow_back"
-                    app:tint="#1B3317" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="14dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/txtTituloAsistencia"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Registro de asistencia"
-                        android:textColor="#1B3317"
-                        android:textSize="22sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/txtFechaAsistencia"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Viernes, 31 de octubre de 2026"
-                        android:textColor="#64748B"
-                        android:textSize="13sp" />
-                </LinearLayout>
-
-            </LinearLayout>
 
             <!-- SELECTOR DE JORNADAS (MAÑANA / TARDE) -->
             <LinearLayout
                 android:id="@+id/contenedorJornadas"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
-                android:layout_marginTop="22dp"
+                android:layout_marginTop="4dp"
                 android:orientation="horizontal">
 
                 <!-- Botón Mañana -->
@@ -125,7 +129,7 @@
 
             </LinearLayout>
 
-            <!-- BANNER INFORMATIVO -->
+            <!-- BANNER INFORMATIVO (oculto para coincidir con diseño limpio) -->
             <LinearLayout
                 android:id="@+id/bannerInfo"
                 android:layout_width="match_parent"
@@ -135,7 +139,8 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingHorizontal="14dp"
-                android:paddingVertical="12dp">
+                android:paddingVertical="12dp"
+                android:visibility="gone">
 
                 <ImageView
                     android:layout_width="22dp"
@@ -175,10 +180,10 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:foreground="?android:attr/selectableItemBackground"
-                app:cardBackgroundColor="#FFFFFF"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="1dp"
-                app:strokeColor="#F1F5F9"
+                app:cardBackgroundColor="#FFFDF5"
+                app:cardCornerRadius="16dp"
+                app:cardElevation="0dp"
+                app:strokeColor="#F4B41F"
                 app:strokeWidth="1dp">
 
                 <LinearLayout
@@ -213,9 +218,9 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Primaria (Jardín a 5°)"
+                            android:text="Primaria"
                             android:textColor="#1B3317"
-                            android:textSize="17sp"
+                            android:textSize="16sp"
                             android:textStyle="bold" />
 
                         <TextView
@@ -225,7 +230,8 @@
                             android:layout_marginTop="2dp"
                             android:text="Jardín, Transición y 1° a 5° grado"
                             android:textColor="#64748B"
-                            android:textSize="13sp" />
+                            android:textSize="13sp"
+                            android:visibility="gone" />
                     </LinearLayout>
 
                     <TextView
@@ -238,7 +244,8 @@
                         android:text="6 grados (Jardín a 5°)"
                         android:textColor="#1B3317"
                         android:textSize="11sp"
-                        android:textStyle="bold" />
+                        android:textStyle="bold"
+                        android:visibility="gone" />
 
                     <ImageView
                         android:layout_width="20dp"
@@ -259,10 +266,10 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:foreground="?android:attr/selectableItemBackground"
-                app:cardBackgroundColor="#FFFFFF"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="1dp"
-                app:strokeColor="#F1F5F9"
+                app:cardBackgroundColor="#FFFDF5"
+                app:cardCornerRadius="16dp"
+                app:cardElevation="0dp"
+                app:strokeColor="#F4B41F"
                 app:strokeWidth="1dp">
 
                 <LinearLayout
@@ -297,9 +304,9 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Secundaria / Bachillerato (6° a 11°)"
+                            android:text="Secundaria / Bachillerato"
                             android:textColor="#1B3317"
-                            android:textSize="17sp"
+                            android:textSize="16sp"
                             android:textStyle="bold" />
 
                         <TextView
@@ -309,7 +316,8 @@
                             android:layout_marginTop="2dp"
                             android:text="Grados 6° a 11°"
                             android:textColor="#64748B"
-                            android:textSize="13sp" />
+                            android:textSize="13sp"
+                            android:visibility="gone" />
                     </LinearLayout>
 
                     <TextView
@@ -322,7 +330,8 @@
                         android:text="6 grados (6° a 11°)"
                         android:textColor="#1B3317"
                         android:textSize="11sp"
-                        android:textStyle="bold" />
+                        android:textStyle="bold"
+                        android:visibility="gone" />
 
                     <ImageView
                         android:layout_width="20dp"
@@ -379,12 +388,11 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:background="@drawable/bg_pill_yellow"
                             android:gravity="center"
                             android:paddingHorizontal="8dp"
                             android:paddingVertical="6dp"
                             android:text="MAÑANA"
-                            android:textColor="#1B3317"
+                            android:textColor="#8A5A00"
                             android:textSize="11sp"
                             android:textStyle="bold" />
 
@@ -396,12 +404,11 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:background="@drawable/bg_pill_yellow"
                             android:gravity="center"
                             android:paddingHorizontal="8dp"
                             android:paddingVertical="6dp"
                             android:text="TARDE"
-                            android:textColor="#1B3317"
+                            android:textColor="#8A5A00"
                             android:textSize="11sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -573,7 +580,7 @@
 
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- BOTÓN GUARDAR ASISTENCIA (SIN ÍCONO DE TARJETA SEGÚN SOLICITUD) -->
+            <!-- BOTÓN GUARDAR ASISTENCIA (oculto para coincidir con diseño de la imagen; se guarda desde el modal) -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnRegistrarAsistencia"
                 android:layout_width="match_parent"
@@ -586,6 +593,7 @@
                 android:textColor="#1B3317"
                 android:textSize="15sp"
                 android:textStyle="bold"
+                android:visibility="gone"
                 app:cornerRadius="26dp" />
 
         </LinearLayout>

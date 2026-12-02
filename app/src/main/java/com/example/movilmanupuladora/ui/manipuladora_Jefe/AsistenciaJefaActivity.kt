@@ -85,6 +85,13 @@ class AsistenciaJefaActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        window.statusBarColor = Color.WHITE
+        window.navigationBarColor = Color.WHITE
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)?.apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
+
         binding = ActivityAsistenciaJefaBinding.inflate(layoutInflater)
         setContentView(binding.root)
 

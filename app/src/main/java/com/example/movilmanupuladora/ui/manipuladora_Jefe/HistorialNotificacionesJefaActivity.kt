@@ -27,6 +27,13 @@ class HistorialNotificacionesJefaActivity : AppCompatActivity() {
         binding = ActivityHistorialNotificacionesJefaBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        window.statusBarColor = Color.WHITE
+        window.navigationBarColor = Color.WHITE
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)?.apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
+
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { vista, insets ->
             val barras = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             vista.setPadding(barras.left, barras.top, barras.right, barras.bottom)

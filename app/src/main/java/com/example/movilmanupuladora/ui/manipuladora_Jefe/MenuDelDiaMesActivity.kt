@@ -463,8 +463,17 @@ class MenuDelDiaMesActivity : AppCompatActivity() {
                 binding.txtTotalAsistenciaDia.text = "Editar"
                 binding.txtDetalleGradosAsistenciaDia.text = "$tot niños • Prim: $p • Sec: $s"
             } else {
-                binding.txtTotalAsistenciaDia.text = "Registrar"
-                binding.txtDetalleGradosAsistenciaDia.text = "Sin registro de asistencia"
+                val fechaHoy = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(java.util.Date())
+                val ninosMenu = if (fechaClave < fechaHoy) {
+                    sessionManager.getNinosPresentesMenuDia(this, fechaClave)
+                } else 0
+                if (ninosMenu > 0) {
+                    binding.txtTotalAsistenciaDia.text = "Editar"
+                    binding.txtDetalleGradosAsistenciaDia.text = "$ninosMenu niños • Registrado en menú"
+                } else {
+                    binding.txtTotalAsistenciaDia.text = "Registrar"
+                    binding.txtDetalleGradosAsistenciaDia.text = "Sin registro de asistencia"
+                }
             }
         }
     }

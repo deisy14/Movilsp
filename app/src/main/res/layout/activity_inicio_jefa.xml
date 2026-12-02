@@ -448,6 +448,31 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
+                <!-- ESTADO VACÍO ANIMADO CUANDO NO HAY MENÚ PROGRAMADO PARA EL DÍA -->
+                <LinearLayout
+                    android:id="@+id/layoutSinMenuPaila"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:paddingVertical="24dp"
+                    android:visibility="gone">
+
+                    <com.example.movilmanupuladora.ui.manipuladora.PailaSazonandoView
+                        android:layout_width="124dp"
+                        android:layout_height="110dp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="¡Programa tus menús!"
+                        android:textColor="#1E293B"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
                 <!-- SCROLL HORIZONTAL DE TARJETAS DE MENÚS (DESAYUNO, ALMUERZO, MERIENDA) -->
                 <HorizontalScrollView
                     android:id="@+id/scrollMenusAsignados"
@@ -735,7 +760,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Programar siguiente semana"
+                        android:text="Programar menú"
                         android:textColor="#92400E"
                         android:textSize="14sp"
                         android:textStyle="bold" />

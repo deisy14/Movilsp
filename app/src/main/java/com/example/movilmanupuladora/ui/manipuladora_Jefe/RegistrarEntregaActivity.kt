@@ -679,6 +679,7 @@ class RegistrarEntregaActivity : AppCompatActivity() {
                     }.awaitAll()
                 }
             }
+            InventarioJefaActivity.invalidarCache()
 
             // 5. NOTIFICAR AL SUPERVISOR EN SEGUNDO PLANO (Cloudinary + correos sin bloquear la pantalla)
             val remisionKey = normalizarClaveRemision(numeroRemision)

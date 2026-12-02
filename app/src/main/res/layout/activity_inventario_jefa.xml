@@ -37,6 +37,15 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/txtSubtituloInventario"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Revisa tu stock actual"
+                android:textColor="#334155"
+                android:textSize="12.5sp" />
+
+            <TextView
                 android:id="@+id/txtJornadaTitulo"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"

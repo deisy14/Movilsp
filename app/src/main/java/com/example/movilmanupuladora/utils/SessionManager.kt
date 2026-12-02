@@ -198,6 +198,7 @@ class SessionManager(context: Context) {
         appContext.getSharedPreferences("SUSTITUCIONES_PLATO", Context.MODE_PRIVATE)
             .edit().clear().apply()
         com.example.movilmanupuladora.ui.manipuladora_Jefe.InventarioManager.limpiarProductos(appContext)
+        PreparacionSyncManager.limpiarCacheEnMemoria()
 
         RetrofitClient.authToken = null
     }
@@ -365,6 +366,21 @@ class SessionManager(context: Context) {
         return if (idSede > 0) "plan_${idSede}_${fecha}_${servKey}" else "plan_${fecha}_${servKey}"
     }
 
+    fun saveNinosPresentesMenuDia(context: Context, fecha: String, ninos: Int) {
+        if (ninos <= 0) return
+        val key = clavePlanDiaSede(fecha, "ninos_presentes")
+        context.getSharedPreferences("ManipuladoraJefe", Context.MODE_PRIVATE)
+            .edit()
+            .putInt(key, ninos)
+            .apply()
+    }
+
+    fun getNinosPresentesMenuDia(context: Context, fecha: String): Int {
+        val key = clavePlanDiaSede(fecha, "ninos_presentes")
+        return context.getSharedPreferences("ManipuladoraJefe", Context.MODE_PRIVATE)
+            .getInt(key, 0)
+    }
+
     /**
      * Guarda el plato asignado a un día específico (fecha yyyy-MM-dd) y servicio (Desayuno, Almuerzo, Merienda) aislado por sede.
      */
@@ -417,6 +433,40 @@ class SessionManager(context: Context) {
             .apply()
 
         desasignarPlatoServicio(context, servicio)
+    }
+
+    /**
+     * Elimina de la caché local de esta sede cualquier menú (fecha + servicio) que ya no exista
+     * en la respuesta oficial de /api/menus/ del backend. Solo debe llamarse tras respuesta HTTP exitosa.
+     */
+    fun reconciliarMenusSedeDesdeBackend(context: Context, idSede: Int, clavesActivas: Set<String>) {
+        val prefijoPlan = if (idSede > 0) "plan_${idSede}_" else "plan_"
+        val servicios = setOf("desayuno", "almuerzo", "merienda")
+        val fechaHoy = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+
+        listOf("TURNO_PAE", "ManipuladoraJefe").forEach { prefName ->
+            val sp = context.getSharedPreferences(prefName, Context.MODE_PRIVATE)
+            val editor = sp.edit()
+            var cambios = false
+            for (key in sp.all.keys.toList()) {
+                if (!key.startsWith(prefijoPlan)) continue
+                val sufijo = key.removePrefix(prefijoPlan)
+                val serv = servicios.firstOrNull { sufijo.endsWith("_$it") } ?: continue
+                if (sufijo !in clavesActivas) {
+                    editor.remove(key)
+                    editor.remove("${key}_id")
+                    cambios = true
+                }
+            }
+            for (serv in servicios) {
+                if ("${fechaHoy}_${serv}" !in clavesActivas) {
+                    editor.remove("plato_${serv}")
+                    editor.remove("plato_${serv}_id")
+                    cambios = true
+                }
+            }
+            if (cambios) editor.apply()
+        }
     }
 
     private val FECHAS_20_DIAS = listOf(

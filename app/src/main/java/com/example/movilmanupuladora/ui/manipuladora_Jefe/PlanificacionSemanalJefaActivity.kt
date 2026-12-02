@@ -1,7 +1,6 @@
 package com.example.movilmanupuladora.ui.manipuladora_Jefe
 
 import com.example.movilmanupuladora.utils.ButtonLoadingHelper
-import com.example.movilmanupuladora.utils.PailaLoaderHelper
 
 import android.content.Intent
 import android.graphics.Color
@@ -166,19 +165,10 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
             consultarEstadoAprobacionYDevolucion()
             cargarSugerenciasSegunInventario(obtenerIdSeccionActual())
 
-            val fechaSelHoy = obtenerClaveFecha(diaSeleccionadoSemanaSiguiente)
-            val hayPlatoLocal = !sessionManager.getPlatoDiaServicio(this, fechaSelHoy, obtenerNombreComidaActual()).isNullOrBlank()
-            if (!hayPlatoLocal) {
-                PailaLoaderHelper.mostrar(this, "Cargando programación...")
-            }
             lifecycleScope.launch {
-                try {
-                    val idSede = SedeContratoManager.resolverIdSedeEfectivo(sessionManager)
-                    SedeContratoManager.sincronizarSeccionesContrato(this@PlanificacionSemanalJefaActivity, idSede)
-                    PreparacionSyncManager.sincronizarMenusPorFechaDesdeBackend(this@PlanificacionSemanalJefaActivity)
-                } finally {
-                    PailaLoaderHelper.ocultar(this@PlanificacionSemanalJefaActivity)
-                }
+                val idSede = SedeContratoManager.resolverIdSedeEfectivo(sessionManager)
+                SedeContratoManager.sincronizarSeccionesContrato(this@PlanificacionSemanalJefaActivity, idSede)
+                PreparacionSyncManager.sincronizarMenusPorFechaDesdeBackend(this@PlanificacionSemanalJefaActivity)
                 configurarTabsComida()
                 configurarBotonesSeccionesIA()
                 renderizarNumerosSemanaSiguiente()
@@ -1322,24 +1312,32 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             val fechaStr = obtenerClaveFecha(diaSeleccionadoSemanaSiguiente)
+            binding.btnGuardarSeleccion.isEnabled = false
             lifecycleScope.launch {
-                val des = platoSeleccionadoDesayuno
-                val alm = platoSeleccionadoAlmuerzo
-                val mer = platoSeleccionadoMerienda
+                try {
+                    val des = platoSeleccionadoDesayuno
+                    val alm = platoSeleccionadoAlmuerzo
+                    val mer = platoSeleccionadoMerienda
 
-                if (des != null) {
-                    PreparacionSyncManager.guardarPlatoServicio(this@PlanificacionSemanalJefaActivity, "Desayuno", des.nombre, des.id, fechaStr, estadoMenu = "Borrador")
-                }
-                if (alm != null) {
-                    PreparacionSyncManager.guardarPlatoServicio(this@PlanificacionSemanalJefaActivity, "Almuerzo", alm.nombre, alm.id, fechaStr, estadoMenu = "Borrador")
-                }
-                if (mer != null) {
-                    PreparacionSyncManager.guardarPlatoServicio(this@PlanificacionSemanalJefaActivity, "Merienda", mer.nombre, mer.id, fechaStr, estadoMenu = "Borrador")
+                    if (des != null) {
+                        PreparacionSyncManager.guardarPlatoServicio(this@PlanificacionSemanalJefaActivity, "Desayuno", des.nombre, des.id, fechaStr, estadoMenu = "Aprobado")
+                        sessionManager.saveEstadoMenuDiaServicio(this@PlanificacionSemanalJefaActivity, fechaStr, "Desayuno", "Aprobado")
+                    }
+                    if (alm != null) {
+                        PreparacionSyncManager.guardarPlatoServicio(this@PlanificacionSemanalJefaActivity, "Almuerzo", alm.nombre, alm.id, fechaStr, estadoMenu = "Aprobado")
+                        sessionManager.saveEstadoMenuDiaServicio(this@PlanificacionSemanalJefaActivity, fechaStr, "Almuerzo", "Aprobado")
+                    }
+                    if (mer != null) {
+                        PreparacionSyncManager.guardarPlatoServicio(this@PlanificacionSemanalJefaActivity, "Merienda", mer.nombre, mer.id, fechaStr, estadoMenu = "Aprobado")
+                        sessionManager.saveEstadoMenuDiaServicio(this@PlanificacionSemanalJefaActivity, fechaStr, "Merienda", "Aprobado")
+                    }
+                    Toast.makeText(this@PlanificacionSemanalJefaActivity, "Menús guardados", Toast.LENGTH_SHORT).show()
+                    renderizarNumerosSemanaSiguiente()
+                    verificarAvanzarSiguienteDia()
+                } finally {
+                    binding.btnGuardarSeleccion.isEnabled = true
                 }
             }
-            Toast.makeText(this, "Planificación del día guardada exitosamente", Toast.LENGTH_SHORT).show()
-            renderizarNumerosSemanaSiguiente()
-            verificarAvanzarSiguienteDia()
         }
 
         binding.btnEnviarProgramacionSupervisor.setOnClickListener {
@@ -2024,47 +2022,14 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
                     }
                 }
 
-                if (semanaAprobada || semanaAprobadaNotif) {
-                    esSemanaAprobadaFijada = true
-                    binding.cardAlertaSupervisor.visibility = View.VISIBLE
-                    binding.cardAlertaSupervisor.setCardBackgroundColor(Color.parseColor("#ECFDF5"))
-                    binding.cardAlertaSupervisor.strokeColor = Color.parseColor("#A7F3D0")
-                    binding.txtIconoAlertaSupervisor.text = "✓"
-                    binding.txtTituloAlertaSupervisor.text = "Semana Aprobada por el Supervisor PAE"
-                    binding.txtTituloAlertaSupervisor.setTextColor(Color.parseColor("#065F46"))
-                    binding.txtMensajeAlertaSupervisor.text = "La programación de esta semana ha sido aprobada formalmente. Es oficial, fija y no se puede modificar."
-                    binding.txtMensajeAlertaSupervisor.setTextColor(Color.parseColor("#047857"))
-                    binding.btnEnviarProgramacionSupervisor.text = "✓ Programación Aprobada y Fijada"
-                    binding.btnEnviarProgramacionSupervisor.isEnabled = false
-                    binding.btnEnviarProgramacionSupervisor.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#64748B"))
-                    binding.btnGuardarSeleccion.isEnabled = false
-                    binding.btnGuardarSeleccion.alpha = 0.5f
-                    binding.btnSeleccionarPlato.isEnabled = false
-                    binding.btnSeleccionarPlato.alpha = 0.5f
-                } else if (platoDevueltoNotif != null) {
-                    esSemanaAprobadaFijada = false
-                    binding.cardAlertaSupervisor.visibility = View.VISIBLE
-                    binding.cardAlertaSupervisor.setCardBackgroundColor(Color.parseColor("#FFF1F2"))
-                    binding.cardAlertaSupervisor.strokeColor = Color.parseColor("#FECDD3")
-                    binding.txtIconoAlertaSupervisor.text = "⚠️"
-                    binding.txtTituloAlertaSupervisor.text = platoDevueltoNotif.titulo ?: "Plato devuelto por el Supervisor"
-                    binding.txtTituloAlertaSupervisor.setTextColor(Color.parseColor("#9F1239"))
-                    binding.txtMensajeAlertaSupervisor.text = platoDevueltoNotif.mensaje ?: "El supervisor devolvió un plato. Por favor cámbialo antes de reenviar la programación."
-                    binding.txtMensajeAlertaSupervisor.setTextColor(Color.parseColor("#881337"))
-                    binding.btnEnviarProgramacionSupervisor.isEnabled = true
-                    binding.btnGuardarSeleccion.isEnabled = true
-                    binding.btnGuardarSeleccion.alpha = 1.0f
-                    binding.btnSeleccionarPlato.isEnabled = true
-                    binding.btnSeleccionarPlato.alpha = 1.0f
-                } else {
-                    esSemanaAprobadaFijada = false
-                    binding.cardAlertaSupervisor.visibility = View.GONE
-                    binding.btnEnviarProgramacionSupervisor.isEnabled = true
-                    binding.btnGuardarSeleccion.isEnabled = true
-                    binding.btnGuardarSeleccion.alpha = 1.0f
-                    binding.btnSeleccionarPlato.isEnabled = true
-                    binding.btnSeleccionarPlato.alpha = 1.0f
-                }
+                esSemanaAprobadaFijada = false
+                binding.cardAlertaSupervisor.visibility = View.GONE
+                binding.btnEnviarProgramacionSupervisor.text = "Programar menú"
+                binding.btnEnviarProgramacionSupervisor.isEnabled = true
+                binding.btnGuardarSeleccion.isEnabled = true
+                binding.btnGuardarSeleccion.alpha = 1.0f
+                binding.btnSeleccionarPlato.isEnabled = true
+                binding.btnSeleccionarPlato.alpha = 1.0f
             } catch (_: Exception) { }
         }
     }
@@ -2073,41 +2038,10 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
      * Valida y remite la programación semanal completa al Supervisor PAE.
      */
     private fun enviarProgramacionAlSupervisor() {
-        if (esSemanaAprobadaFijada) {
-            Toast.makeText(this, "Esta semana ya fue formalmente aprobada y está fijada.", Toast.LENGTH_LONG).show()
-            return
-        }
-
         val permitidas = obtenerJornadasPermitidas()
-        val diasIncompletos = mutableListOf<String>()
-
         val diasHabiles = if (diasSemanaSiguiente.size >= 6) diasSemanaSiguiente.subList(1, 6) else diasSemanaSiguiente.take(5)
-        for (dia in diasHabiles) { // Lunes a Viernes
-            val fechaStr = obtenerClaveFecha(dia)
-            val diaNombre = SimpleDateFormat("EEEE d", Locale.forLanguageTag("es-CO")).format(dia.time)
-            val completo = permitidas.all { tipo ->
-                val serv = when (tipo) {
-                    TipoComida.DESAYUNO -> "Desayuno"
-                    TipoComida.ALMUERZO -> "Almuerzo"
-                    TipoComida.MERIENDA -> "Merienda"
-                }
-                !sessionManager.getPlatoDiaServicio(this, fechaStr, serv).isNullOrBlank()
-            }
-            if (!completo) {
-                diasIncompletos.add(diaNombre)
-            }
-        }
 
-        if (diasIncompletos.isNotEmpty()) {
-            MaterialAlertDialogBuilder(this)
-                .setTitle("Programación Incompleta")
-                .setMessage("Aún faltan menús por definir en los siguientes días:\n\n• ${diasIncompletos.joinToString("\n• ")}\n\nPor favor asigna los menús de toda la semana antes de enviarla al supervisor.")
-                .setPositiveButton("Entendido", null)
-                .show()
-            return
-        }
-
-        val hayPendientePorEnviar = diasHabiles.any { dia ->
+        val hayAlgunPlato = diasHabiles.any { dia ->
             val fechaStr = obtenerClaveFecha(dia)
             permitidas.any { tipo ->
                 val serv = when (tipo) {
@@ -2115,156 +2049,16 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
                     TipoComida.ALMUERZO -> "Almuerzo"
                     TipoComida.MERIENDA -> "Merienda"
                 }
-                val est = sessionManager.getEstadoMenuDiaServicio(this, fechaStr, serv).trim()
-                est.isBlank() || est.equals("Borrador", ignoreCase = true) || est.equals("Rechazado", ignoreCase = true)
+                !sessionManager.getPlatoDiaServicio(this, fechaStr, serv).isNullOrBlank()
             }
         }
-        if (!hayPendientePorEnviar) {
-            binding.btnEnviarProgramacionSupervisor.isEnabled = false
-            lifecycleScope.launch {
-                val clavesBackend = obtenerClavesMenusEnBackend()
-                binding.btnEnviarProgramacionSupervisor.isEnabled = true
-                if (clavesBackend != null) {
-                    var desbloqueados = 0
-                    for (dia in diasHabiles) {
-                        val fechaStr = obtenerClaveFecha(dia)
-                        for (tipo in permitidas) {
-                            val (serv, idSec) = when (tipo) {
-                                TipoComida.DESAYUNO -> "Desayuno" to 1
-                                TipoComida.ALMUERZO -> "Almuerzo" to 2
-                                TipoComida.MERIENDA -> "Merienda" to 3
-                            }
-                            val est = sessionManager.getEstadoMenuDiaServicio(this@PlanificacionSemanalJefaActivity, fechaStr, serv).trim()
-                            if (est.equals("Pendiente", ignoreCase = true) && !clavesBackend.contains("$fechaStr|$idSec")) {
-                                sessionManager.saveEstadoMenuDiaServicio(this@PlanificacionSemanalJefaActivity, fechaStr, serv, "Borrador")
-                                desbloqueados++
-                            }
-                        }
-                    }
-                    if (desbloqueados > 0) {
-                        enviarProgramacionAlSupervisor()
-                        return@launch
-                    }
-                }
-                Toast.makeText(this@PlanificacionSemanalJefaActivity, "Esta programación ya fue enviada", Toast.LENGTH_LONG).show()
-            }
+
+        if (!hayAlgunPlato) {
+            Toast.makeText(this, "Selecciona al menos un plato para programar.", Toast.LENGTH_SHORT).show()
             return
         }
 
-        // Validar que ningún plato rechazado siga igual sin cambiarse
-        val sdfDiaCorto = SimpleDateFormat("EEEE d MMM", Locale.forLanguageTag("es-CO"))
-        data class CorreccionEnvioItem(val nombrePlato: String, val diaTexto: String, val serv: String, val idPlato: Int)
-        val correcciones = mutableListOf<CorreccionEnvioItem>()
-        for (dia in diasHabiles) {
-            val fechaStr = obtenerClaveFecha(dia)
-            for (tipo in permitidas) {
-                val serv = when (tipo) {
-                    TipoComida.DESAYUNO -> "Desayuno"
-                    TipoComida.ALMUERZO -> "Almuerzo"
-                    TipoComida.MERIENDA -> "Merienda"
-                }
-                val est = sessionManager.getEstadoMenuDiaServicio(this, fechaStr, serv).trim()
-                val platoActual = sessionManager.getPlatoDiaServicio(this, fechaStr, serv).orEmpty().trim()
-                val platoRech = sessionManager.getPlatoRechazadoDiaServicio(this, fechaStr, serv).trim()
-                if (est.equals("Rechazado", ignoreCase = true) &&
-                    (platoActual.isBlank() || platoActual.equals(platoRech, ignoreCase = true))
-                ) {
-                    Toast.makeText(
-                        this,
-                        "Menú inválido: debes cambiar el plato rechazado de $serv antes de enviarlo.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    return
-                }
-                val esPendienteOEnviar = est.isBlank() || est.equals("Borrador", ignoreCase = true) || est.equals("Rechazado", ignoreCase = true)
-                if (esPendienteOEnviar && platoRech.isNotBlank() && platoActual.isNotBlank() && !platoActual.equals(platoRech, ignoreCase = true)) {
-                    val idP = sessionManager.getPlatoDiaServicioId(this, fechaStr, serv)
-                    val diaBonito = sdfDiaCorto.format(dia.time).replaceFirstChar { it.uppercase() }
-                    correcciones.add(CorreccionEnvioItem(platoActual, diaBonito, serv, idP))
-                }
-            }
-        }
-
-        val dialog = android.app.Dialog(this)
-        val vistaDialog = layoutInflater.inflate(R.layout.dialog_confirmar_envio_supervisor, null)
-        dialog.setContentView(vistaDialog)
-        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        dialog.window?.setLayout(
-            (resources.displayMetrics.widthPixels * 0.90).toInt(),
-            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-
-        val txtTitulo = vistaDialog.findViewById<TextView>(R.id.txtTituloConfirmarEnvio)
-        val layoutCorrecciones = vistaDialog.findViewById<LinearLayout>(R.id.layoutCorreccionesEnvio)
-        if (correcciones.isNotEmpty()) {
-            txtTitulo.text = "Confirmar envío de plato corregido"
-            layoutCorrecciones.visibility = View.VISIBLE
-            layoutCorrecciones.removeAllViews()
-            val density = resources.displayMetrics.density
-            val sizePx = (64 * density).toInt()
-            val padPx = (10 * density).toInt()
-
-            for (corr in correcciones) {
-                val fila = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(padPx, padPx, padPx, padPx)
-                    setBackgroundColor(Color.WHITE)
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = (8 * density).toInt() }
-                }
-                val img = ImageView(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(sizePx, sizePx).apply {
-                        marginEnd = (12 * density).toInt()
-                    }
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                    setBackgroundColor(Color.parseColor("#F1F5F9"))
-                }
-                val platoObj = buscarPlatoPorNombre(corr.nombrePlato)
-                val fallbackImg = platoObj?.imagen ?: InicioJefaActivity.obtenerImagenPlatoPorNombre(corr.nombrePlato)
-                val urlImg = platoObj?.imagenUrl ?: sessionManager.getPlatoImagenUrlCache(this, corr.nombrePlato)
-                ImageLoaderUtil.cargarImagen(
-                    img,
-                    urlImg,
-                    fallbackImg
-                )
-                val colTexto = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                }
-                val tvNombre = TextView(this).apply {
-                    text = corr.nombrePlato
-                    setTextColor(Color.parseColor("#1E293B"))
-                    textSize = 15f
-                    setTypeface(null, android.graphics.Typeface.BOLD)
-                }
-                val tvDia = TextView(this).apply {
-                    text = "Corregido para: ${corr.diaTexto} · ${corr.serv}"
-                    setTextColor(Color.parseColor("#64748B"))
-                    textSize = 12.5f
-                    setPadding(0, (4 * density).toInt(), 0, 0)
-                }
-                colTexto.addView(tvNombre)
-                colTexto.addView(tvDia)
-                fila.addView(img)
-                fila.addView(colTexto)
-                layoutCorrecciones.addView(fila)
-            }
-        }
-
-        vistaDialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnConfirmarEnvioSupervisor)
-            .setOnClickListener {
-                dialog.dismiss()
-                ejecutarEnvioSupervisor()
-            }
-        vistaDialog.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnCancelarEnvioSupervisor)
-            .setOnClickListener {
-                dialog.dismiss()
-            }
-
-        dialog.show()
+        ejecutarEnvioSupervisor()
     }
 
     private suspend fun obtenerClavesMenusEnBackend(): Set<String>? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -2313,25 +2107,18 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
     }
 
     private fun ejecutarEnvioSupervisor() {
-        val textoOriginal = binding.btnEnviarProgramacionSupervisor.text.toString()
+        val textoOriginal = "Programar menú"
         binding.btnEnviarProgramacionSupervisor.isEnabled = false
         val animEnvioJob = ButtonLoadingHelper.iniciarAnimacionPuntos(
             lifecycleScope,
             binding.btnEnviarProgramacionSupervisor,
-            "Enviando"
+            "Guardando"
         )
         lifecycleScope.launch {
             try {
-                val sedeNombre = sessionManager.getSedeNombre() ?: "Sede"
-                val ieNombre = sessionManager.getInstitucionNombre()?.takeIf { it.isNotBlank() } ?: "Institución Educativa"
                 val diasHabiles = if (diasSemanaSiguiente.size >= 6) diasSemanaSiguiente.subList(1, 6) else diasSemanaSiguiente.take(5)
-                val primerDia = diasHabiles.first()
-                val ultimoDia = diasHabiles.last() // Viernes
-                val sdfCorto = SimpleDateFormat("d MMM", Locale.forLanguageTag("es-CO"))
-                val rango = "${sdfCorto.format(primerDia.time).replace(".", "")} al ${sdfCorto.format(ultimoDia.time).replace(".", "")}"
 
-                // 1. Enviar al backend solo los menús nuevos/borrador o corregidos tras rechazo en lotes paralelos
-                val corregidosDesc = mutableListOf<String>()
+                // Guardar en el backend los platos programados por fecha y sede actual
                 data class MenuEnvioPendiente(val fechaStr: String, val serv: String, val plato: String, val id: Int)
                 val pendientes = mutableListOf<MenuEnvioPendiente>()
                 for (dia in diasHabiles) {
@@ -2342,17 +2129,8 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
                             TipoComida.ALMUERZO -> "Almuerzo"
                             TipoComida.MERIENDA -> "Merienda"
                         }
-                        val estadoActual = sessionManager.getEstadoMenuDiaServicio(this@PlanificacionSemanalJefaActivity, fechaStr, serv).trim()
-                        val esEnviable = estadoActual.isBlank() ||
-                            estadoActual.equals("Borrador", ignoreCase = true) ||
-                            estadoActual.equals("Rechazado", ignoreCase = true)
-                        if (!esEnviable) continue
-
                         val plato = sessionManager.getPlatoDiaServicio(this@PlanificacionSemanalJefaActivity, fechaStr, serv)
                         if (!plato.isNullOrBlank()) {
-                            if (estadoActual.equals("Rechazado", ignoreCase = true)) {
-                                corregidosDesc.add("$serv ($plato) del $fechaStr")
-                            }
                             val id = sessionManager.getPlatoDiaServicioId(this@PlanificacionSemanalJefaActivity, fechaStr, serv)
                             pendientes.add(MenuEnvioPendiente(fechaStr, serv, plato, id))
                         }
@@ -2370,14 +2148,14 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
                                     item.plato,
                                     item.id,
                                     item.fechaStr,
-                                    estadoMenu = "Pendiente"
+                                    estadoMenu = "Aprobado"
                                 )
                                 if (ok) {
                                     sessionManager.saveEstadoMenuDiaServicio(
                                         this@PlanificacionSemanalJefaActivity,
                                         item.fechaStr,
                                         item.serv,
-                                        "Pendiente"
+                                        "Aprobado"
                                     )
                                     sessionManager.savePlatoRechazadoDiaServicio(
                                         this@PlanificacionSemanalJefaActivity,
@@ -2404,41 +2182,15 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
                     return@launch
                 }
 
-                // 2. Enviar notificación al Supervisor de esa sede
-                val tituloNotifSup = if (corregidosDesc.isNotEmpty()) {
-                    "Corrección de menú enviada - $sedeNombre"
-                } else {
-                    "Programación semanal enviada - $sedeNombre"
-                }
-                val mensajeNotifSup = if (corregidosDesc.isNotEmpty()) {
-                    "La manipuladora jefe de la sede $sedeNombre actualizó el menú rechazado: ${corregidosDesc.joinToString(", ")}. Por favor revisar y aprobar o rechazar."
-                } else {
-                    "La manipuladora jefe de la institución educativa $ieNombre de la sede $sedeNombre ha programado los menús de la semana $rango."
-                }
-                val tituloBody = tituloNotifSup.toRequestBody("text/plain".toMediaTypeOrNull())
-                val mensajeBody = mensajeNotifSup.toRequestBody("text/plain".toMediaTypeOrNull())
-
-                try {
-                    RetrofitClient.apiService.enviarNotificacion(tituloBody, mensajeBody, null)
-                } catch (_: Exception) { }
-
-                val semanaClave = SimpleDateFormat("yyyy_MM_W", Locale.getDefault()).format(diasSemanaSiguiente.first().time)
-                getSharedPreferences("MINUTA_APROBACION", MODE_PRIVATE)
-                    .edit()
-                    .putBoolean("enviada_supervisor_$semanaClave", true)
-                    .apply()
-
-                Toast.makeText(this@PlanificacionSemanalJefaActivity, "Programación enviada", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@PlanificacionSemanalJefaActivity, "Menús guardados", Toast.LENGTH_LONG).show()
                 renderizarNumerosSemanaSiguiente()
                 cargarPlatosSeleccionados()
             } catch (e: Exception) {
-                Toast.makeText(this@PlanificacionSemanalJefaActivity, "Error al enviar: ${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@PlanificacionSemanalJefaActivity, "Error al guardar: ${e.message}", Toast.LENGTH_LONG).show()
             } finally {
                 animEnvioJob.cancel()
                 binding.btnEnviarProgramacionSupervisor.isEnabled = true
-                if (binding.btnEnviarProgramacionSupervisor.text.toString().contains("Enviando")) {
-                    binding.btnEnviarProgramacionSupervisor.text = textoOriginal
-                }
+                binding.btnEnviarProgramacionSupervisor.text = textoOriginal
                 cargarPlatosSeleccionados()
             }
         }

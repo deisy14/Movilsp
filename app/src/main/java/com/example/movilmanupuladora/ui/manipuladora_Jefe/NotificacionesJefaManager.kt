@@ -90,17 +90,25 @@ object NotificacionesJefaManager {
         }
     }
 
+    private const val PREFS_LEIDAS_PERSIST = "JEFA_NOTIFS_LEIDAS_PERSIST"
+
     private fun claveLeidasUsuario(context: Context): String {
         val userId = SessionManager(context).getUserId()
         return if (userId > 0) "NOTIFS_LEIDAS_CSV_$userId" else "NOTIFS_LEIDAS_CSV"
     }
 
     private fun obtenerConjuntoLeidas(context: Context): MutableSet<String> {
-        val prefs = context.getSharedPreferences("JEFA_NOTIFS_STORE", Context.MODE_PRIVATE)
-        val csv = prefs.getString(claveLeidasUsuario(context), "") ?: ""
-        val set = csv.split("|").map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet()
+        val prefsPersist = context.getSharedPreferences(PREFS_LEIDAS_PERSIST, Context.MODE_PRIVATE)
+        val prefsStore = context.getSharedPreferences("JEFA_NOTIFS_STORE", Context.MODE_PRIVATE)
+        val key = claveLeidasUsuario(context)
+        val csvPersist = prefsPersist.getString(key, "") ?: ""
+        val csvStore = prefsStore.getString(key, "") ?: ""
+        val set = (csvPersist.split("|") + csvStore.split("|"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toMutableSet()
         // Migrar si existían en el StringSet anterior
-        val legacy = prefs.getStringSet("NOTIFS_LEIDAS", emptySet())
+        val legacy = prefsStore.getStringSet("NOTIFS_LEIDAS", emptySet())
         if (!legacy.isNullOrEmpty()) {
             set.addAll(legacy)
         }
@@ -109,10 +117,10 @@ object NotificacionesJefaManager {
 
     @Synchronized
     fun marcarLeida(context: Context, id: String) {
-        val prefs = context.getSharedPreferences("JEFA_NOTIFS_STORE", Context.MODE_PRIVATE)
+        val prefsPersist = context.getSharedPreferences(PREFS_LEIDAS_PERSIST, Context.MODE_PRIVATE)
         val leidas = obtenerConjuntoLeidas(context)
         if (leidas.add(id)) {
-            prefs.edit()
+            prefsPersist.edit()
                 .putString(claveLeidasUsuario(context), leidas.joinToString("|"))
                 .apply()
         }
@@ -329,6 +337,7 @@ object NotificacionesJefaManager {
                                     fecha = SimpleDateFormat("dd MMM, hh:mm a", Locale("es", "CO")).format(Date()),
                                     categoria = "Inventario",
                                     timestamp = System.currentTimeMillis(),
+                                    leida = esLeida(context, entregaId),
                                     numeroRemision = rem
                                 )
                             )
