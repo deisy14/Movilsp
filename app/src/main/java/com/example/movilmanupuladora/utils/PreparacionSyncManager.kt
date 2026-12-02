@@ -136,6 +136,9 @@ object PreparacionSyncManager {
 
     private val ultimaSyncMenusPorSede = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val platosCachePorSede = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<PlatoResponse>>>()
+
+    @Volatile
+    private var ultimoEquipoSyncSede: List<com.example.movilmanupuladora.ui.manipuladora.NotificacionesManipuladoraManager.AsignacionEquipoSync> = emptyList()
     private val menusRecienGuardados = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val menusGuardandoEnCurso = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
@@ -581,6 +584,7 @@ object PreparacionSyncManager {
                 .apply()
 
             if (equipoSyncSede.isNotEmpty()) {
+                ultimoEquipoSyncSede = equipoSyncSede.toList()
                 com.example.movilmanupuladora.ui.manipuladora.NotificacionesManipuladoraManager
                     .evaluarEventosDesdeSincronizacion(context, equipoSyncSede)
             }
@@ -1489,10 +1493,73 @@ object PreparacionSyncManager {
 
             val idSedeActual = SedeContratoManager.resolverIdSedeEfectivo(sessionMgr).coerceAtLeast(0)
             val comp = componente ?: sessionMgr.getComponenteAsignado(context) ?: "General"
-            return@withContext guardarAsignacionEnBackend(uid, comp, nuevoEstado, idSedeActual)
+            val guardado = guardarAsignacionEnBackend(uid, comp, nuevoEstado, idSedeActual)
+            if (guardado && nuevoEstado.contains("finaliz", ignoreCase = true)) {
+                verificarYNotificarPlatoFinalizado(context, comp)
+            }
+            return@withContext guardado
         } catch (e: Exception) {
             Log.e(TAG, "Error actualizando estado en backend: ${e.message}")
             return@withContext false
+        }
+    }
+
+    private suspend fun verificarYNotificarPlatoFinalizado(context: Context, componente: String) {
+        try {
+            sincronizarDesdeBackend(context, forzar = true)
+            val equipo = ultimoEquipoSyncSede
+            if (equipo.isEmpty()) return
+
+            val compNorm = normalizar(componente)
+            val itemActual = equipo.firstOrNull { normalizar(it.componente) == compNorm }
+            val servicio = itemActual?.servicio?.takeIf { it.isNotBlank() } ?: "Desayuno"
+            val delServicio = equipo.filter { it.servicio.equals(servicio, ignoreCase = true) }
+            if (delServicio.isEmpty()) return
+
+            val todosFinalizados = delServicio.all {
+                it.estado.contains("finaliz", ignoreCase = true)
+            }
+            if (!todosFinalizados) return
+
+            val sessionMgr = SessionManager(context)
+            val idSede = SedeContratoManager.resolverIdSedeEfectivo(sessionMgr)
+            val sedeNombre = sessionMgr.getSedeNombre()?.takeIf { it.isNotBlank() } ?: "Sede"
+            val fechaHoy = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+            val platoNombre = delServicio.firstOrNull { it.plato.isNotBlank() }?.plato
+                ?: sessionMgr.getPlatoServicio(context, servicio)?.takeIf { it.isNotBlank() }
+                ?: sessionMgr.getPlatoJefa(context).takeIf { it.isNotBlank() }
+                ?: "Menú del día"
+            val idPlato = sessionMgr.getPlatoDiaServicioId(context, fechaHoy, servicio).takeIf { it > 0 }
+                ?: sessionMgr.getPlatoServicioId(context, servicio)
+
+            if (idPlato > 0 && idSede > 0) {
+                runCatching {
+                    RetrofitClient.apiService.finalizarPlatoCompleto(
+                        com.example.movilmanupuladora.data.model.FinalizarPlatoRequest(
+                            idPlato = idPlato,
+                            idSede = idSede,
+                            fecha = fechaHoy
+                        )
+                    )
+                }
+            }
+
+            val prefs = context.getSharedPreferences("PLATO_FINALIZADO_PREFS", Context.MODE_PRIVATE)
+            val claveNotif = "plato_fin_notif_${idSede}_${fechaHoy}_${servicio.lowercase()}"
+            if (!prefs.getBoolean(claveNotif, false)) {
+                val tit = "Plato finalizado - $servicio ($sedeNombre)"
+                    .toRequestBody("text/plain".toMediaTypeOrNull())
+                val msg = "Todos los componentes del plato \"$platoNombre\" ($servicio) de la sede $sedeNombre han sido finalizados."
+                    .toRequestBody("text/plain".toMediaTypeOrNull())
+                val notifRes = runCatching {
+                    RetrofitClient.apiService.enviarNotificacion(tit, msg, null)
+                }.getOrNull()
+                if (notifRes?.isSuccessful == true) {
+                    prefs.edit().putBoolean(claveNotif, true).apply()
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo verificar/notificar finalización completa del plato: ${e.message}")
         }
     }
 

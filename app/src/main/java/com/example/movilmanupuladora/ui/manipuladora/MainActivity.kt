@@ -585,13 +585,13 @@ class MainActivity : AppCompatActivity() {
             binding.tvSubtituloCardAsignadas.text = "Aún no hay ningún componente asignado"
         } else if (compVisible.isNullOrBlank()) {
             // Caso 2: La jefa ya eligió menú pero no le asignó componente a ella
-            binding.tvComponenteAsignado.text = platoActivo
+            binding.tvComponenteAsignado.text = "Hoy prepararemos"
             binding.tvPlatoSeleccionado.text = "Aún no hay ningún componente asignado"
             binding.tvSubtituloCardAsignadas.text = "Aún no hay ningún componente asignado"
         } else {
             // Caso 3: La jefa eligió menú y le asignó componente
-            binding.tvComponenteAsignado.text = platoActivo
-            binding.tvPlatoSeleccionado.text = "Tu componente: $compVisible"
+            binding.tvComponenteAsignado.text = "Hoy prepararemos"
+            binding.tvPlatoSeleccionado.text = "Tu componente asignado es: $compVisible"
             binding.tvSubtituloCardAsignadas.text = "Tu tarea: $compVisible · $platoActivo"
         }
 
@@ -762,17 +762,17 @@ class MainActivity : AppCompatActivity() {
                         emptySet()
                     }
 
-                    // Filtrar registros de HOY pertenecientes a esta sede
+                    // Filtrar registros de HOY pertenecientes a esta sede (el backend ya aísla por sede;
+                    // si /usuarios/ fue accesible, reforzamos además con los usuarios de la sede).
                     val registrosFecha = todas.filter { reg ->
                         val f = reg.fecha.trim()
                         val esHoy = f.startsWith(fechaHoy) || f.replace("-0", "-").startsWith(fechaHoy.replace("-0", "-"))
                         if (!esHoy) return@filter false
                         val regUid = reg.idUsuarioManipuladora ?: reg.usuarioManipuladora
-                        if (idsUsuariosSede.isNotEmpty()) {
-                            regUid != null && regUid in idsUsuariosSede
+                        if (idsUsuariosSede.isNotEmpty() && regUid != null) {
+                            regUid in idsUsuariosSede
                         } else {
-                            // Si no se pudieron resolver usuarios de la sede, no mezclar otras sedes
-                            false
+                            true
                         }
                     }
 
