@@ -527,7 +527,11 @@ class MenuDelDiaMesActivity : AppCompatActivity() {
                 porciones = "42",
                 imagen = imgDes
             )
-            binding.imgDetalleDesayuno.setImageResource(imgDes)
+            com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(
+                binding.imgDetalleDesayuno,
+                sessionManager.getPlatoImagenUrlCache(this, customDes),
+                imgDes
+            )
             binding.txtDetalleNombreDesayuno.text = customDes
             binding.txtDetalleNombreDesayuno.setTextColor(Color.parseColor("#1E293B"))
             binding.badgeEstadoDesayuno.text = "✓ Programado"
@@ -543,7 +547,11 @@ class MenuDelDiaMesActivity : AppCompatActivity() {
                 porciones = "42",
                 imagen = imgDes
             )
-            binding.imgDetalleDesayuno.setImageResource(imgDes)
+            com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(
+                binding.imgDetalleDesayuno,
+                sessionManager.getPlatoImagenUrlCache(this, nomDes),
+                imgDes
+            )
             binding.txtDetalleNombreDesayuno.text = nomDes
             binding.txtDetalleNombreDesayuno.setTextColor(Color.parseColor("#1E293B"))
             binding.badgeEstadoDesayuno.text = "Sugerido PAE"
@@ -569,7 +577,11 @@ class MenuDelDiaMesActivity : AppCompatActivity() {
                 porciones = "60",
                 imagen = imgAlm
             )
-            binding.imgDetalleAlmuerzo.setImageResource(imgAlm)
+            com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(
+                binding.imgDetalleAlmuerzo,
+                sessionManager.getPlatoImagenUrlCache(this, customAlm),
+                imgAlm
+            )
             binding.txtDetalleNombreAlmuerzo.text = customAlm
             binding.txtDetalleNombreAlmuerzo.setTextColor(Color.parseColor("#1E293B"))
             binding.badgeEstadoAlmuerzo.text = "✓ Programado"
@@ -585,7 +597,11 @@ class MenuDelDiaMesActivity : AppCompatActivity() {
                 porciones = "60",
                 imagen = imgAlm
             )
-            binding.imgDetalleAlmuerzo.setImageResource(imgAlm)
+            com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(
+                binding.imgDetalleAlmuerzo,
+                sessionManager.getPlatoImagenUrlCache(this, nomAlm),
+                imgAlm
+            )
             binding.txtDetalleNombreAlmuerzo.text = nomAlm
             binding.txtDetalleNombreAlmuerzo.setTextColor(Color.parseColor("#1E293B"))
             binding.badgeEstadoAlmuerzo.text = "Sugerido PAE"
@@ -611,7 +627,11 @@ class MenuDelDiaMesActivity : AppCompatActivity() {
                 porciones = "30",
                 imagen = imgMer
             )
-            binding.imgDetalleMerienda.setImageResource(imgMer)
+            com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(
+                binding.imgDetalleMerienda,
+                sessionManager.getPlatoImagenUrlCache(this, customMer),
+                imgMer
+            )
             binding.txtDetalleNombreMerienda.text = customMer
             binding.txtDetalleNombreMerienda.setTextColor(Color.parseColor("#1E293B"))
             binding.badgeEstadoMerienda.text = "✓ Programado"
@@ -627,7 +647,11 @@ class MenuDelDiaMesActivity : AppCompatActivity() {
                 porciones = "30",
                 imagen = imgMer
             )
-            binding.imgDetalleMerienda.setImageResource(imgMer)
+            com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(
+                binding.imgDetalleMerienda,
+                sessionManager.getPlatoImagenUrlCache(this, nomMer),
+                imgMer
+            )
             binding.txtDetalleNombreMerienda.text = nomMer
             binding.txtDetalleNombreMerienda.setTextColor(Color.parseColor("#1E293B"))
             binding.badgeEstadoMerienda.text = "Sugerido PAE"

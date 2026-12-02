@@ -608,12 +608,21 @@ class SessionManager(context: Context) {
     fun savePlatoMetaCache(context: Context, nombrePlato: String, imagenUrl: String?, componentes: String?) {
         val norm = nombrePlato.trim().lowercase()
         if (norm.isBlank()) return
+        val normLimpio = limpiarPrefijoMenu(nombrePlato).trim().lowercase()
         val editor = context.getSharedPreferences("ManipuladoraJefe", Context.MODE_PRIVATE).edit()
         if (!imagenUrl.isNullOrBlank()) {
-            editor.putString("plato_cache_img_$norm", imagenUrl.trim())
+            val urlTrim = imagenUrl.trim()
+            editor.putString("plato_cache_img_$norm", urlTrim)
+            if (normLimpio.isNotBlank() && normLimpio != norm) {
+                editor.putString("plato_cache_img_$normLimpio", urlTrim)
+            }
         }
         if (!componentes.isNullOrBlank()) {
-            editor.putString("plato_cache_comp_$norm", componentes.trim())
+            val compTrim = componentes.trim()
+            editor.putString("plato_cache_comp_$norm", compTrim)
+            if (normLimpio.isNotBlank() && normLimpio != norm) {
+                editor.putString("plato_cache_comp_$normLimpio", compTrim)
+            }
         }
         editor.apply()
     }
@@ -621,9 +630,17 @@ class SessionManager(context: Context) {
     fun getPlatoImagenUrlCache(context: Context, nombrePlato: String): String? {
         val norm = nombrePlato.trim().lowercase()
         if (norm.isBlank()) return null
-        return context.getSharedPreferences("ManipuladoraJefe", Context.MODE_PRIVATE)
-            .getString("plato_cache_img_$norm", null)
-            ?.takeIf { it.isNotBlank() }
+        val prefs = context.getSharedPreferences("ManipuladoraJefe", Context.MODE_PRIVATE)
+        val directa = prefs.getString("plato_cache_img_$norm", null)?.takeIf { it.isNotBlank() }
+        if (directa != null) return directa
+        val normLimpio = limpiarPrefijoMenu(nombrePlato).trim().lowercase()
+        if (normLimpio.isNotBlank() && normLimpio != norm) {
+            val porLimpio = prefs.getString("plato_cache_img_$normLimpio", null)?.takeIf { it.isNotBlank() }
+            if (porLimpio != null) return porLimpio
+        }
+        // Respaldo: si no hay URL de Cloudinary en caché, generar URL determinística de imagen IA para el plato
+        return com.example.movilmanupuladora.data.model.SugerenciaIAItem(nombrePlato = nombrePlato)
+            .obtenerUrlImagenReal()
     }
 
     fun getPlatoComponentesCache(context: Context, nombrePlato: String): String? {

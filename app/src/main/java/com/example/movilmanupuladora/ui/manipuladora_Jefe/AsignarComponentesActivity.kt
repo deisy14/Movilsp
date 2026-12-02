@@ -581,7 +581,7 @@ class AsignarComponentesActivity : AppCompatActivity() {
         binding.btnGuardarAsignacion.isEnabled = false
         binding.btnGuardarAsignacion.alpha = 0.75f
         binding.btnGuardarAsignacion.text = "Guardando..."
-        binding.progressGuardando.visibility = View.VISIBLE
+        binding.progressGuardando.visibility = View.GONE
 
         val mapaServicio = asignacionesPorServicio[servicioActual] ?: mutableMapOf<String, ManipuladorasManager.Manipuladora>()
         val platoNombre = binding.txtNombrePlato.text.toString()
@@ -638,32 +638,27 @@ class AsignarComponentesActivity : AppCompatActivity() {
         editor.apply()
         jEditor.apply()
 
-        // Sincronizar en PreparacionSyncManager para reflejo en manipuladoras
-        lifecycleScope.launch {
-            val animJob = com.example.movilmanupuladora.utils.ButtonLoadingHelper.iniciarAnimacionPuntos(
-                this, binding.btnGuardarAsignacion, "Guardando..."
-            )
+        // Sincronizar en PreparacionSyncManager en segundo plano sin bloquear la pantalla
+        val appCtx = applicationContext
+        val idPlatoActual = sessionManager.getPlatoDiaServicioId(this, fechaSeleccionada, servicioActual)
+        val jornadaNombre = servicioActual
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
             try {
-                val jornadaNombre = servicioActual
                 PreparacionSyncManager.guardarPlatoYAsignacionesCompleto(
-                    context = this@AsignarComponentesActivity,
+                    context = appCtx,
                     nombreMenu = platoNombre,
-                    idPlato = sessionManager.getPlatoDiaServicioId(this@AsignarComponentesActivity, fechaSeleccionada, servicioActual),
+                    idPlato = idPlatoActual,
                     jornada = jornadaNombre,
                     asignaciones = asignacionesList
                 )
-            } catch (_: Exception) {
-            } finally {
-                animJob.cancel()
-                guardandoAsignacion = false
-                binding.btnGuardarAsignacion.isEnabled = true
-                binding.btnGuardarAsignacion.alpha = 1f
-                binding.btnGuardarAsignacion.text = "Guardar asignación"
-                binding.progressGuardando.visibility = View.GONE
-            }
-
-            mostrarAlertaExito("Asignación de $servicioActual guardada correctamente")
+            } catch (_: Exception) { }
         }
+        guardandoAsignacion = false
+        binding.btnGuardarAsignacion.isEnabled = true
+        binding.btnGuardarAsignacion.alpha = 1f
+        binding.btnGuardarAsignacion.text = "Guardar asignación"
+        binding.progressGuardando.visibility = View.GONE
+        mostrarAlertaExito("Asignación de $servicioActual guardada correctamente")
     }
 
     private fun mostrarAlertaExito(mensaje: String) {

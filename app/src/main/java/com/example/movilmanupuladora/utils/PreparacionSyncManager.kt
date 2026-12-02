@@ -143,6 +143,31 @@ object PreparacionSyncManager {
     private const val TTL_MENUS_MS = 120_000L
     private const val TTL_PLATOS_MS = 300_000L
     private const val TTL_RECIEN_GUARDADO_MS = 120_000L
+    private const val PREFS_PENDIENTES_MENUS = "MENUS_PENDIENTES_SYNC"
+
+    @Volatile
+    var ultimoErrorMenuSync: String = ""
+        private set
+
+    @Volatile
+    private var cachedJornadaManana: Int = 0
+    @Volatile
+    private var cachedJornadaTarde: Int = 0
+    @Volatile
+    private var cachedJornadasTimeMs: Long = 0L
+
+    private fun marcarMenuPendienteSync(context: Context, idSede: Int, fecha: String, servKey: String, pendiente: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_PENDIENTES_MENUS, Context.MODE_PRIVATE)
+        val set = (prefs.getStringSet("pendientes_$idSede", emptySet()) ?: emptySet()).toMutableSet()
+        val clave = "${fecha}_${servKey}"
+        if (pendiente) set.add(clave) else set.remove(clave)
+        prefs.edit().putStringSet("pendientes_$idSede", set).apply()
+    }
+
+    private fun obtenerMenusPendientesSync(context: Context, idSede: Int): Set<String> {
+        val prefs = context.getSharedPreferences(PREFS_PENDIENTES_MENUS, Context.MODE_PRIVATE)
+        return prefs.getStringSet("pendientes_$idSede", emptySet()) ?: emptySet()
+    }
 
     fun limpiarCacheEnMemoria() {
         ultimaSyncBackendMs = 0L
@@ -261,7 +286,24 @@ object PreparacionSyncManager {
                     }
                 }
                 .sortedBy { it.obtenerIdReal() ?: 0 }
+            val fechaHoyStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
+            val tieneV2HoyPorServicio = mutableSetOf<String>()
             for (t in turnosPlatos) {
+                val nomRaw = t.obtenerNombreReal() ?: continue
+                if (nomRaw.startsWith(PREFIX_PLATO_V2)) {
+                    val infoV2 = parsePlatoTurno(t) ?: continue
+                    val jNorm = infoV2.jornada.lowercase()
+                    val sk = when {
+                        jNorm.contains("desayuno") -> "desayuno"
+                        jNorm.contains("almuerzo") -> "almuerzo"
+                        jNorm.contains("merienda") -> "merienda"
+                        else -> null
+                    }
+                    if (sk != null) tieneV2HoyPorServicio.add(sk)
+                }
+            }
+            for (t in turnosPlatos) {
+                val nomRaw = t.obtenerNombreReal() ?: continue
                 val info = parsePlatoTurno(t) ?: continue
                 if (info.platoNombre.isNotBlank()) {
                     val jNorm = info.jornada.lowercase()
@@ -272,6 +314,12 @@ object PreparacionSyncManager {
                         else -> null
                     }
                     if (servKey != null) {
+                        val esLegacy = nomRaw.startsWith(PREFIX_PLATO)
+                        val servCap = servKey.replaceFirstChar { it.uppercase() }
+                        val yaTienePlanHoy = !sessionMgr.getPlatoDiaServicio(context, fechaHoyStr, servCap).isNullOrBlank()
+                        if (esLegacy && (tieneV2HoyPorServicio.contains(servKey) || yaTienePlanHoy)) {
+                            continue
+                        }
                         jefaEditor.putString("plato_$servKey", info.platoNombre)
                         jefaEditor.putInt("plato_${servKey}_id", info.idPlato)
                         turnoEditor.putString("plato_$servKey", info.platoNombre)
@@ -1013,6 +1061,26 @@ object PreparacionSyncManager {
      * Si este mismo plato estaba seleccionado en otro servicio, lo desasigna de dicho servicio.
      * Si otro plato estaba asignado a este servicio, lo reemplaza.
      */
+    private val syncScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + Dispatchers.IO
+    )
+
+    fun guardarPlatoServicioAsync(
+        context: Context,
+        servicio: String,
+        nombrePlato: String,
+        idPlato: Int?,
+        fecha: String? = null,
+        estadoMenu: String = "Aprobado"
+    ) {
+        val appCtx = context.applicationContext
+        syncScope.launch {
+            try {
+                guardarPlatoServicio(appCtx, servicio, nombrePlato, idPlato, fecha, estadoMenu)
+            } catch (_: Exception) { }
+        }
+    }
+
     suspend fun guardarPlatoServicio(
         context: Context,
         servicio: String,
@@ -1076,6 +1144,10 @@ object PreparacionSyncManager {
 
             // 3. Persistir en la nube (backend DRF turnos + /api/menus/ para Minuta del Supervisor)
             val fechaEfectiva = if (!fecha.isNullOrBlank()) fecha else java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
+            val idSedePend = SedeContratoManager.resolverIdSedeEfectivo(sessionMgr)
+            if (idSedePend > 0) {
+                marcarMenuPendienteSync(context, idSedePend, fechaEfectiva, servKey, true)
+            }
             val scopeKeyGuardado = claveScopeSede(context)
             val claveProteccion = "${scopeKeyGuardado}_${fechaEfectiva}_${servKey}"
             menusGuardandoEnCurso.compute(claveProteccion) { _, c -> (c ?: 0) + 1 }
@@ -1089,48 +1161,54 @@ object PreparacionSyncManager {
                     if (next > 0) next else null
                 }
             }
+            if (menuGuardado && idSedePend > 0) {
+                marcarMenuPendienteSync(context, idSedePend, fechaEfectiva, servKey, false)
+            }
 
             val tag = "$PREFIX_PLATO${nombrePlato.trim().take(30)}#${servCapitalizado}#${idPlato ?: -1}"
-            SessionManager.getToken(context)
-            val idSedeServ = SedeContratoManager.resolverIdSedeEfectivo(sessionMgr)
-            val obsSedeServ = if (idSedeServ > 0) "[SEDE:$idSedeServ]" else ""
-            try {
-                val res = RetrofitClient.apiService.obtenerTurnos()
-                if (res.isSuccessful && res.body() != null) {
-                    val turnosPlatos = res.body()!!.filter {
-                        if (it.obtenerNombreReal()?.startsWith(PREFIX_PLATO) != true) return@filter false
-                        val s = Regex("\\[SEDE:(\\d+)\\]").find(it.observaciones.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
-                        idSedeServ <= 0 || s == idSedeServ
-                    }
+            val appCtxTurno = context.applicationContext
+            syncScope.launch {
+                try {
+                    SessionManager.getToken(appCtxTurno)
+                    val idSedeServ = SedeContratoManager.resolverIdSedeEfectivo(SessionManager(appCtxTurno))
+                    val obsSedeServ = if (idSedeServ > 0) "[SEDE:$idSedeServ]" else ""
+                    val res = RetrofitClient.apiService.obtenerTurnos()
+                    if (res.isSuccessful && res.body() != null) {
+                        val turnosPlatos = res.body()!!.filter {
+                            if (it.obtenerNombreReal()?.startsWith(PREFIX_PLATO) != true) return@filter false
+                            val s = Regex("\\[SEDE:(\\d+)\\]").find(it.observaciones.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
+                            idSedeServ <= 0 || s == idSedeServ
+                        }
 
-                    var turnoActualizado = false
-                    for (t in turnosPlatos) {
-                        val raw = t.obtenerNombreReal()!!.removePrefix(PREFIX_PLATO).split("#")
-                        if (raw.size > 1) {
-                            val j = raw[1].trim()
-                            val idT = t.obtenerIdReal() ?: continue
+                        var turnoActualizado = false
+                        for (t in turnosPlatos) {
+                            val raw = t.obtenerNombreReal()!!.removePrefix(PREFIX_PLATO).split("#")
+                            if (raw.size > 1) {
+                                val j = raw[1].trim()
+                                val idT = t.obtenerIdReal() ?: continue
 
-                            if (j.equals(servCapitalizado, ignoreCase = true)) {
-                                val patchMap = if (obsSedeServ.isNotEmpty()) {
-                                    mapOf("nombre_turno" to tag, "observaciones" to obsSedeServ)
-                                } else {
-                                    mapOf("nombre_turno" to tag)
+                                if (j.equals(servCapitalizado, ignoreCase = true)) {
+                                    val patchMap = if (obsSedeServ.isNotEmpty()) {
+                                        mapOf("nombre_turno" to tag, "observaciones" to obsSedeServ)
+                                    } else {
+                                        mapOf("nombre_turno" to tag)
+                                    }
+                                    RetrofitClient.apiService.patchTurno(idT, patchMap)
+                                    Log.d(TAG, "Plato de $servCapitalizado actualizado en nube: $tag")
+                                    turnoActualizado = true
+                                    break
                                 }
-                                RetrofitClient.apiService.patchTurno(idT, patchMap)
-                                Log.d(TAG, "Plato de $servCapitalizado actualizado en nube: $tag")
-                                turnoActualizado = true
-                                break
                             }
                         }
-                    }
 
-                    if (!turnoActualizado) {
-                        RetrofitClient.apiService.crearTurno(Turno(nombreTurno = tag, observaciones = obsSedeServ.ifEmpty { null }))
-                        Log.d(TAG, "Plato de $servCapitalizado creado en nube: $tag")
+                        if (!turnoActualizado) {
+                            RetrofitClient.apiService.crearTurno(Turno(nombreTurno = tag, observaciones = obsSedeServ.ifEmpty { null }))
+                            Log.d(TAG, "Plato de $servCapitalizado creado en nube: $tag")
+                        }
                     }
+                } catch (e: Exception) {
+                    Log.w(TAG, "No se pudo actualizar turno de plato: ${e.message}")
                 }
-            } catch (e: Exception) {
-                Log.w(TAG, "No se pudo actualizar turno de plato: ${e.message}")
             }
             return@withContext menuGuardado
         } catch (e: Exception) {
@@ -1152,9 +1230,11 @@ object PreparacionSyncManager {
         estadoMenu: String = "Aprobado"
     ): Boolean {
         try {
+            ultimoErrorMenuSync = ""
             val sessionMgr = SessionManager(context)
             val idSede = SedeContratoManager.resolverIdSedeEfectivo(sessionMgr)
             if (idSede <= 0) {
+                ultimoErrorMenuSync = "idSede=$idSede inválido"
                 Log.e(TAG, "sincronizarMenuConBackend abortado: idSede=$idSede")
                 return false
             }
@@ -1166,41 +1246,55 @@ object PreparacionSyncManager {
                 else -> 2
             }
             var idJornada = if (idSeccion == 1) 3 else 5
-            try {
-                val jRes = RetrofitClient.apiService.obtenerJornadasRaw()
-                if (jRes.isSuccessful && jRes.body() != null) {
-                    val rootJ = jRes.body()!!
-                    val arrJ = when {
-                        rootJ.isJsonArray -> rootJ.asJsonArray
-                        rootJ.isJsonObject && rootJ.asJsonObject.has("results") -> rootJ.asJsonObject.getAsJsonArray("results")
-                        rootJ.isJsonObject && rootJ.asJsonObject.has("data") -> rootJ.asJsonObject.getAsJsonArray("data")
-                        else -> null
-                    }
-                    if (arrJ != null) {
-                        var jManana = 0
-                        var jTarde = 0
-                        var jFirst = 0
-                        for (el in arrJ) {
-                            if (!el.isJsonObject) continue
-                            val obj = el.asJsonObject
-                            val jid = if (obj.has("id_jornada") && obj.get("id_jornada").isJsonPrimitive) obj.get("id_jornada").asInt
-                            else if (obj.has("id") && obj.get("id").isJsonPrimitive) obj.get("id").asInt else 0
-                            val jnom = if (obj.has("nombre_jornada") && obj.get("nombre_jornada").isJsonPrimitive) obj.get("nombre_jornada").asString.lowercase()
-                            else if (obj.has("nombre") && obj.get("nombre").isJsonPrimitive) obj.get("nombre").asString.lowercase() else ""
-                            if (jid > 0) {
-                                if (jFirst == 0) jFirst = jid
-                                if (jManana == 0 && (jnom.contains("mañan") || jnom.contains("manan"))) jManana = jid
-                                if (jTarde == 0 && jnom.contains("tard")) jTarde = jid
+            val ahoraJ = System.currentTimeMillis()
+            if (cachedJornadasTimeMs > 0L && (ahoraJ - cachedJornadasTimeMs) < 600_000L &&
+                (cachedJornadaManana > 0 || cachedJornadaTarde > 0)
+            ) {
+                idJornada = if (idSeccion == 1) {
+                    cachedJornadaManana.takeIf { it > 0 } ?: 3
+                } else {
+                    cachedJornadaTarde.takeIf { it > 0 } ?: cachedJornadaManana.takeIf { it > 0 } ?: 5
+                }
+            } else {
+                try {
+                    val jRes = RetrofitClient.apiService.obtenerJornadasRaw()
+                    if (jRes.isSuccessful && jRes.body() != null) {
+                        val rootJ = jRes.body()!!
+                        val arrJ = when {
+                            rootJ.isJsonArray -> rootJ.asJsonArray
+                            rootJ.isJsonObject && rootJ.asJsonObject.has("results") -> rootJ.asJsonObject.getAsJsonArray("results")
+                            rootJ.isJsonObject && rootJ.asJsonObject.has("data") -> rootJ.asJsonObject.getAsJsonArray("data")
+                            else -> null
+                        }
+                        if (arrJ != null) {
+                            var jManana = 0
+                            var jTarde = 0
+                            var jFirst = 0
+                            for (el in arrJ) {
+                                if (!el.isJsonObject) continue
+                                val obj = el.asJsonObject
+                                val jid = if (obj.has("id_jornada") && obj.get("id_jornada").isJsonPrimitive) obj.get("id_jornada").asInt
+                                else if (obj.has("id") && obj.get("id").isJsonPrimitive) obj.get("id").asInt else 0
+                                val jnom = if (obj.has("nombre_jornada") && obj.get("nombre_jornada").isJsonPrimitive) obj.get("nombre_jornada").asString.lowercase()
+                                else if (obj.has("nombre") && obj.get("nombre").isJsonPrimitive) obj.get("nombre").asString.lowercase() else ""
+                                if (jid > 0) {
+                                    if (jFirst == 0) jFirst = jid
+                                    if (jManana == 0 && (jnom.contains("mañan") || jnom.contains("manan"))) jManana = jid
+                                    if (jTarde == 0 && jnom.contains("tard")) jTarde = jid
+                                }
+                            }
+                            cachedJornadaManana = jManana.takeIf { it > 0 } ?: jFirst
+                            cachedJornadaTarde = jTarde.takeIf { it > 0 } ?: jManana.takeIf { it > 0 } ?: jFirst
+                            cachedJornadasTimeMs = System.currentTimeMillis()
+                            idJornada = if (idSeccion == 1) {
+                                jManana.takeIf { it > 0 } ?: jFirst.takeIf { it > 0 } ?: 3
+                            } else {
+                                jTarde.takeIf { it > 0 } ?: jManana.takeIf { it > 0 } ?: jFirst.takeIf { it > 0 } ?: 5
                             }
                         }
-                        idJornada = if (idSeccion == 1) {
-                            jManana.takeIf { it > 0 } ?: jFirst.takeIf { it > 0 } ?: 3
-                        } else {
-                            jTarde.takeIf { it > 0 } ?: jManana.takeIf { it > 0 } ?: jFirst.takeIf { it > 0 } ?: 5
-                        }
                     }
-                }
-            } catch (_: Exception) { }
+                } catch (_: Exception) { }
+            }
 
             val cal = java.util.Calendar.getInstance()
             try {
@@ -1254,6 +1348,7 @@ object PreparacionSyncManager {
                 } catch (_: Exception) { }
             }
             if (idContrato <= 0) {
+                ultimoErrorMenuSync = "Sin idContrato para sede $idSede"
                 Log.e(TAG, "sincronizarMenuConBackend abortado: no se encontró idContrato para sede=$idSede")
                 return false
             }
@@ -1320,6 +1415,15 @@ object PreparacionSyncManager {
                 }
             } catch (_: Exception) { }
 
+            val payloadMinimo = mutableMapOf<String, Any?>(
+                "id_jornada" to idJornada,
+                "fecha" to fecha,
+                "ninos_presentes" to cupos,
+                "estado" to estadoMenu,
+                "informacion_nutricional" to infoNutricional
+            )
+            if (idContrato > 0) payloadMinimo["id_contrato"] = idContrato
+
             if (idMenuExistente > 0) {
                 var upRes = RetrofitClient.apiService.actualizarMenu(idMenuExistente, payload)
                 if (!upRes.isSuccessful && payload.containsKey("id_plato")) {
@@ -1327,7 +1431,12 @@ object PreparacionSyncManager {
                     upRes = RetrofitClient.apiService.actualizarMenu(idMenuExistente, sinPlato)
                 }
                 if (!upRes.isSuccessful) {
-                    Log.e(TAG, "Error actualizarMenu($idMenuExistente): HTTP ${upRes.code()} ${upRes.errorBody()?.string()}")
+                    upRes = RetrofitClient.apiService.actualizarMenu(idMenuExistente, payloadMinimo)
+                }
+                if (!upRes.isSuccessful) {
+                    val errBody = try { upRes.errorBody()?.string()?.take(180) } catch (_: Exception) { null }
+                    ultimoErrorMenuSync = "PUT HTTP ${upRes.code()}: ${errBody ?: "error"}"
+                    Log.e(TAG, "Error actualizarMenu($idMenuExistente): $ultimoErrorMenuSync")
                     return false
                 }
                 return true
@@ -1338,12 +1447,18 @@ object PreparacionSyncManager {
                     regRes = RetrofitClient.apiService.registrarMenu(sinPlato)
                 }
                 if (!regRes.isSuccessful) {
-                    Log.e(TAG, "Error registrarMenu($fecha, $servicio): HTTP ${regRes.code()} ${regRes.errorBody()?.string()}")
+                    regRes = RetrofitClient.apiService.registrarMenu(payloadMinimo)
+                }
+                if (!regRes.isSuccessful) {
+                    val errBody = try { regRes.errorBody()?.string()?.take(180) } catch (_: Exception) { null }
+                    ultimoErrorMenuSync = "POST HTTP ${regRes.code()}: ${errBody ?: "error"}"
+                    Log.e(TAG, "Error registrarMenu($fecha, $servicio): $ultimoErrorMenuSync")
                     return false
                 }
                 return true
             }
         } catch (e: Exception) {
+            ultimoErrorMenuSync = e.message ?: "Excepción de red"
             Log.e(TAG, "Error sincronizarMenuConBackend", e)
             return false
         }
@@ -1361,6 +1476,10 @@ object PreparacionSyncManager {
             val sessionMgr = SessionManager(context)
             if (!fecha.isNullOrBlank()) {
                 sessionMgr.desasignarPlatoDiaServicio(context, fecha, servicio)
+                val idSedeDes = SedeContratoManager.resolverIdSedeEfectivo(sessionMgr)
+                if (idSedeDes > 0) {
+                    marcarMenuPendienteSync(context, idSedeDes, fecha, servicio.lowercase(), false)
+                }
             } else {
                 sessionMgr.desasignarPlatoServicio(context, servicio)
             }
@@ -1886,11 +2005,11 @@ object PreparacionSyncManager {
                     }
                     else -> ""
                 }
+                if (mInfo.contains("[Elegido Jefa]")) {
+                    nombrePlato = mInfo.substringAfter("[Elegido Jefa]").trim()
+                }
                 if (nombrePlato.isBlank() && mPlatoId > 0) {
                     nombrePlato = platosMapa[mPlatoId].orEmpty()
-                }
-                if (nombrePlato.isBlank() && mInfo.contains("[Elegido Jefa]")) {
-                    nombrePlato = mInfo.substringAfter("[Elegido Jefa]").trim()
                 }
                 if (nombrePlato.isBlank() && mInfo.isNotBlank()) {
                     nombrePlato = mInfo.replace(Regex("\\[[^\\]]+\\]\\s*"), "").trim()
@@ -1924,7 +2043,10 @@ object PreparacionSyncManager {
                         val po = obj.getAsJsonObject("id_plato")
                         val imgUrl = if (po.has("imagen_url") && po.get("imagen_url").isJsonPrimitive) po.get("imagen_url").asString else null
                         val compStr = if (po.has("componente") && po.get("componente").isJsonPrimitive) po.get("componente").asString else null
-                        sessionMgr.savePlatoMetaCache(context, nombrePlato, imgUrl, compStr)
+                        val imgFinal = if (mInfo.contains("[Elegido Jefa]")) {
+                            sessionMgr.getPlatoImagenUrlCache(context, nombrePlato) ?: imgUrl
+                        } else imgUrl
+                        sessionMgr.savePlatoMetaCache(context, nombrePlato, imgFinal, compStr)
                     }
                     sincronizados++
                 }
@@ -1941,6 +2063,7 @@ object PreparacionSyncManager {
                     clavesActivas.add(k.removePrefix(prefijoScope))
                 }
             }
+            clavesActivas.addAll(obtenerMenusPendientesSync(context, idSede))
             sessionMgr.reconciliarMenusSedeDesdeBackend(context, idSede, clavesActivas)
             ultimaSyncMenusPorSede[scopeKey] = System.currentTimeMillis()
             sincronizados > 0

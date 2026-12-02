@@ -192,7 +192,7 @@ object ImageLoaderUtil {
             val url = URL(urlActual)
             val conn = url.openConnection() as HttpURLConnection
             conn.connectTimeout = 15000
-            conn.readTimeout = 15000
+            conn.readTimeout = 30000
             conn.instanceFollowRedirects = false
             conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
             conn.setRequestProperty("Accept", "image/webp,image/apng,image/*,*/*;q=0.8")

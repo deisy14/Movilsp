@@ -587,7 +587,13 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
             val img = com.google.android.material.imageview.ShapeableImageView(this).apply {
                 layoutParams = LinearLayout.LayoutParams((40 * d).toInt(), (40 * d).toInt())
                 scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-                setImageResource(InicioJefaActivity.obtenerImagenPlatoPorNombre(plato.nombre))
+                val urlResumen = plato.imagenUrl?.takeIf { it.isNotBlank() }
+                    ?: sessionManager.getPlatoImagenUrlCache(this@PlanificacionSemanalJefaActivity, plato.nombre)
+                com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(
+                    this,
+                    urlResumen,
+                    InicioJefaActivity.obtenerImagenPlatoPorNombre(plato.nombre)
+                )
                 shapeAppearanceModel = shapeAppearanceModel.toBuilder()
                     .setAllCornerSizes(10 * d)
                     .build()
@@ -1314,19 +1320,34 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
                     val alm = platoSeleccionadoAlmuerzo
                     val mer = platoSeleccionadoMerienda
 
-                    if (des != null) {
-                        PreparacionSyncManager.guardarPlatoServicio(this@PlanificacionSemanalJefaActivity, "Desayuno", des.nombre, des.id, fechaStr, estadoMenu = "Aprobado")
-                        sessionManager.saveEstadoMenuDiaServicio(this@PlanificacionSemanalJefaActivity, fechaStr, "Desayuno", "Aprobado")
+                    val (okDes, okAlm, okMer) = kotlinx.coroutines.coroutineScope {
+                        val defDes = async {
+                            if (des != null) {
+                                sessionManager.saveEstadoMenuDiaServicio(this@PlanificacionSemanalJefaActivity, fechaStr, "Desayuno", "Aprobado")
+                                PreparacionSyncManager.guardarPlatoServicio(this@PlanificacionSemanalJefaActivity, "Desayuno", des.nombre, des.id, fechaStr, estadoMenu = "Aprobado")
+                            } else true
+                        }
+                        val defAlm = async {
+                            if (alm != null) {
+                                sessionManager.saveEstadoMenuDiaServicio(this@PlanificacionSemanalJefaActivity, fechaStr, "Almuerzo", "Aprobado")
+                                PreparacionSyncManager.guardarPlatoServicio(this@PlanificacionSemanalJefaActivity, "Almuerzo", alm.nombre, alm.id, fechaStr, estadoMenu = "Aprobado")
+                            } else true
+                        }
+                        val defMer = async {
+                            if (mer != null) {
+                                sessionManager.saveEstadoMenuDiaServicio(this@PlanificacionSemanalJefaActivity, fechaStr, "Merienda", "Aprobado")
+                                PreparacionSyncManager.guardarPlatoServicio(this@PlanificacionSemanalJefaActivity, "Merienda", mer.nombre, mer.id, fechaStr, estadoMenu = "Aprobado")
+                            } else true
+                        }
+                        Triple(defDes.await(), defAlm.await(), defMer.await())
                     }
-                    if (alm != null) {
-                        PreparacionSyncManager.guardarPlatoServicio(this@PlanificacionSemanalJefaActivity, "Almuerzo", alm.nombre, alm.id, fechaStr, estadoMenu = "Aprobado")
-                        sessionManager.saveEstadoMenuDiaServicio(this@PlanificacionSemanalJefaActivity, fechaStr, "Almuerzo", "Aprobado")
+                    val msgToast = if (okDes && okAlm && okMer) {
+                        "Menús guardados"
+                    } else {
+                        val det = PreparacionSyncManager.ultimoErrorMenuSync.takeIf { it.isNotBlank() } ?: "Error desconocido"
+                        "Guardado local; error servidor: $det"
                     }
-                    if (mer != null) {
-                        PreparacionSyncManager.guardarPlatoServicio(this@PlanificacionSemanalJefaActivity, "Merienda", mer.nombre, mer.id, fechaStr, estadoMenu = "Aprobado")
-                        sessionManager.saveEstadoMenuDiaServicio(this@PlanificacionSemanalJefaActivity, fechaStr, "Merienda", "Aprobado")
-                    }
-                    Toast.makeText(this@PlanificacionSemanalJefaActivity, "Menús guardados", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@PlanificacionSemanalJefaActivity, msgToast, Toast.LENGTH_LONG).show()
                     renderizarNumerosSemanaSiguiente()
                     verificarAvanzarSiguienteDia()
                 } finally {
@@ -1585,6 +1606,20 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
             Toast.makeText(this, "Este menú ya fue enviado al supervisor. Solo puedes cambiarlo si es rechazado.", Toast.LENGTH_SHORT).show()
             return
         }
+
+        // Si este mismo plato ya está seleccionado para el día y servicio actuales, abrir un solo diálogo para quitarlo
+        val servicioActualDia = obtenerNombreComidaActual()
+        val fechaActualDia = obtenerClaveFecha(diaSeleccionadoSemanaSiguiente)
+        val platoActualDia = sessionManager.getPlatoDiaServicio(this, fechaActualDia, servicioActualDia)
+        if (!platoActualDia.isNullOrBlank() &&
+            SessionManager.limpiarPrefijoMenu(platoActualDia).equals(
+                SessionManager.limpiarPrefijoMenu(plato.nombre),
+                ignoreCase = true
+            )
+        ) {
+            mostrarDialogoConfirmarDesmarcar(plato, servicioActualDia)
+            return
+        }
         val permitidas = obtenerJornadasPermitidas().map {
             when (it) {
                 TipoComida.DESAYUNO -> "Desayuno"
@@ -1693,22 +1728,43 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
             dialog.dismiss()
 
             // 2. Si el servicio elegido en esa fecha YA tiene este mismo plato, confirmar si desea quitarlo
-            if (!platoExistente.isNullOrBlank() && platoExistente.equals(plato.nombre, ignoreCase = true)) {
+            if (!platoExistente.isNullOrBlank() &&
+                SessionManager.limpiarPrefijoMenu(platoExistente).equals(
+                    SessionManager.limpiarPrefijoMenu(plato.nombre),
+                    ignoreCase = true
+                )
+            ) {
                 mostrarDialogoConfirmarDesmarcar(plato, servicioElegido)
                 return@setOnClickListener
             }
 
             // 3. Si el servicio elegido en esa fecha YA tiene OTRO menú seleccionado, preguntar si está de acuerdo en cambiarlo
-            if (!platoExistente.isNullOrBlank() && !platoExistente.equals(plato.nombre, ignoreCase = true)) {
+            if (!platoExistente.isNullOrBlank() &&
+                !SessionManager.limpiarPrefijoMenu(platoExistente).equals(
+                    SessionManager.limpiarPrefijoMenu(plato.nombre),
+                    ignoreCase = true
+                )
+            ) {
                 val fechaBonita = "${calElegido.get(Calendar.DAY_OF_MONTH)} de ${sdfMes.format(calElegido.time).lowercase()}"
-                MaterialAlertDialogBuilder(this)
-                    .setTitle("Menú ya seleccionado")
-                    .setMessage("El servicio de $servicioElegido para el $fechaBonita ya tiene seleccionado \"$platoExistente\".\n\n¿Estás de acuerdo en cambiar el menú ya seleccionado por \"${plato.nombre}\"?")
-                    .setPositiveButton("Sí, cambiar") { _, _ ->
-                        confirmarYAsignarPlatoParaFecha(plato, servicioElegido, calElegido)
-                    }
-                    .setNegativeButton("Cancelar", null)
-                    .show()
+                val modalCambiarBinding = com.example.movilmanupuladora.databinding.DialogMenuYaSeleccionadoBinding.inflate(layoutInflater)
+                modalCambiarBinding.tvMensajeMenuYaSeleccionado.text =
+                    "El servicio de $servicioElegido para el $fechaBonita ya tiene seleccionado '$platoExistente'.\n\n¿Deseas cambiarlo?"
+                val dialogCambiar = MaterialAlertDialogBuilder(this)
+                    .setView(modalCambiarBinding.root)
+                    .create()
+                dialogCambiar.window?.setBackgroundDrawableResource(android.R.color.transparent)
+                modalCambiarBinding.btnCambiarMenuModal.setOnClickListener {
+                    dialogCambiar.dismiss()
+                    confirmarYAsignarPlatoParaFecha(plato, servicioElegido, calElegido)
+                }
+                modalCambiarBinding.btnCancelarMenuModal.setOnClickListener {
+                    dialogCambiar.dismiss()
+                }
+                dialogCambiar.show()
+                dialogCambiar.window?.setLayout(
+                    (resources.displayMetrics.widthPixels * 0.88).toInt(),
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                )
                 return@setOnClickListener
             }
 
@@ -1724,16 +1780,12 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
     }
 
     private fun mostrarDialogoConfirmarDesmarcar(plato: InicioJefaActivity.Plato, servicio: String) {
-        val dialogBinding = com.example.movilmanupuladora.databinding.DialogQuitarPlatoBinding.inflate(layoutInflater)
-        val fallbackImg = if (plato.imagen != 0) plato.imagen else InicioJefaActivity.obtenerImagenPlatoPorNombre(plato.nombre)
-        com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(
-            dialogBinding.imgPlatoQuitarModal,
-            plato.imagenUrl,
-            fallbackImg
-        )
-        dialogBinding.tvNombrePlatoQuitarModal.text = plato.nombre
-        dialogBinding.tvBadgeQuitarModal.text = servicio
-        dialogBinding.txtMensajeQuitarPlato.text = "Esta acción eliminará el plato del servicio\nseleccionado."
+        val dialogBinding = com.example.movilmanupuladora.databinding.DialogMenuYaSeleccionadoBinding.inflate(layoutInflater)
+        dialogBinding.tvTituloMenuYaSeleccionado.text = "Quitar plato del servicio"
+        dialogBinding.tvMensajeMenuYaSeleccionado.text =
+            "¿Estás segura de que deseas quitar \"${plato.nombre}\" del servicio de $servicio?"
+        dialogBinding.btnCambiarMenuModal.text = "Sí, quitar"
+        dialogBinding.btnCancelarMenuModal.text = "Cancelar"
 
         val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setView(dialogBinding.root)
@@ -1741,27 +1793,23 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
 
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
-        dialogBinding.btnSiQuitar.setOnClickListener {
+        dialogBinding.btnCambiarMenuModal.setOnClickListener {
             dialog.dismiss()
             desmarcarPlatoActual(servicio)
         }
 
-        dialogBinding.btnCancelarQuitar.setOnClickListener {
+        dialogBinding.btnCancelarMenuModal.setOnClickListener {
             dialog.dismiss()
         }
 
         dialog.show()
         dialog.window?.setLayout(
-            (resources.displayMetrics.widthPixels * 0.86).toInt(),
-            android.view.WindowManager.LayoutParams.WRAP_CONTENT
+            (resources.displayMetrics.widthPixels * 0.88).toInt(),
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
         )
     }
 
     private fun desmarcarPlatoActual(servicio: String) {
-        if (esSemanaAprobadaFijada) {
-            Toast.makeText(this, "Esta semana está formalmente aprobada y no se pueden quitar platos.", Toast.LENGTH_SHORT).show()
-            return
-        }
         val fechaStr = obtenerClaveFecha(diaSeleccionadoSemanaSiguiente)
         when (servicio.lowercase()) {
             "desayuno" -> platoSeleccionadoDesayuno = null
@@ -1853,20 +1901,16 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
         val mesAbrev = SimpleDateFormat("MMM", Locale.forLanguageTag("es-CO")).format(cal.time)
         val badgeTexto = "$comidaNombre · $diaSemanaAbrev $diaMes $mesAbrev"
 
-        // Guardar plato en sesión y en la nube directamente como Aprobado (gestión directa de la jefa)
+        // Guardar plato en sesión y en la nube sin cancelar si el usuario cambia de pantalla
         sessionManager.saveEstadoMenuDiaServicio(this, fechaStr, comidaNombre, "Aprobado")
-        lifecycleScope.launch {
-            try {
-                PreparacionSyncManager.guardarPlatoServicio(
-                    context = this@PlanificacionSemanalJefaActivity,
-                    servicio = comidaNombre,
-                    nombrePlato = plato.nombre,
-                    idPlato = plato.id,
-                    fecha = fechaStr,
-                    estadoMenu = "Aprobado"
-                )
-            } catch (_: Exception) { }
-        }
+        PreparacionSyncManager.guardarPlatoServicioAsync(
+            context = this,
+            servicio = comidaNombre,
+            nombrePlato = plato.nombre,
+            idPlato = plato.id,
+            fecha = fechaStr,
+            estadoMenu = "Aprobado"
+        )
 
         // Mostrar modal personalizado de asignación exitosa
         val viewDialog = layoutInflater.inflate(R.layout.dialog_plato_asignado_exito, null)
@@ -1878,7 +1922,9 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
         val btnConfigurar = viewDialog.findViewById<Button>(R.id.btnConfigurarEquipoModal)
 
         val imgRes = if (plato.imagen != 0) plato.imagen else InicioJefaActivity.obtenerImagenPlatoPorNombre(plato.nombre)
-        imgPlato.setImageResource(imgRes)
+        val urlModal = plato.imagenUrl?.takeIf { it.isNotBlank() }
+            ?: sessionManager.getPlatoImagenUrlCache(this, plato.nombre)
+        com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(imgPlato, urlModal, imgRes)
         tvNombre.text = plato.nombre
         tvBadge.text = badgeTexto
         tvSubtitulo.text = "Tu plato quedó programado para\nel $diaMes de ${SimpleDateFormat("MMMM", Locale.forLanguageTag("es-CO")).format(cal.time)}."
