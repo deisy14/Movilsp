@@ -117,6 +117,7 @@ class InicioJefaActivity : AppCompatActivity() {
         configurarSemanaActual()
         configurarEventos()
         configurarNavegacionInferior()
+        configurarSwipeRefresh()
 
         // Monitoreo periódico en segundo plano para reflejar nuevas notificaciones y cierres de platos automáticamente
         lifecycleScope.launch {
@@ -132,9 +133,17 @@ class InicioJefaActivity : AppCompatActivity() {
         }
     }
 
+    private var ultimaFechaVista: String = ""
+
     override fun onResume() {
         super.onResume()
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = true
+        val hoyStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+        if (ultimaFechaVista.isNotBlank() && ultimaFechaVista != hoyStr) {
+            diaSeleccionado = Calendar.getInstance()
+            configurarSemanaActual()
+        }
+        ultimaFechaVista = hoyStr
         // 1. Pintar de inmediato desde caché local (menús ya seleccionados o animación si no hay)
         actualizarResumen()
         actualizarPlatosVisuales()
@@ -183,6 +192,34 @@ class InicioJefaActivity : AppCompatActivity() {
                     NotificacionesJefaManager.sincronizarNotificacionesDelBackend(this@InicioJefaActivity)
                     actualizarBadgeNotificaciones()
                 } catch (_: Exception) { }
+            }
+        }
+    }
+
+    private fun configurarSwipeRefresh() {
+        binding.swipeRefreshJefa.setColorSchemeColors(
+            Color.parseColor("#2B5424"),
+            Color.parseColor("#F4B41F")
+        )
+        binding.swipeRefreshJefa.setOnRefreshListener {
+            lifecycleScope.launch {
+                try {
+                    val idSede = SedeContratoManager.resolverIdSedeEfectivo(sessionManager)
+                        .takeIf { it > 0 } ?: sessionManager.getSedeId().takeIf { it > 0 }
+                    val sedeNombre = sessionManager.getSedeNombre()
+                    PreparacionSyncManager.sincronizarMenusPorFechaDesdeBackend(this@InicioJefaActivity, forzar = true)
+                    SedeContratoManager.sincronizarSeccionesContrato(this@InicioJefaActivity, idSede ?: 0, forzar = true)
+                    PreparacionSyncManager.sincronizarDesdeBackend(this@InicioJefaActivity, forzar = true)
+                    ManipuladorasManager.cargarDesdeBackend(this@InicioJefaActivity, idSede, sedeNombre)
+                    NotificacionesJefaManager.sincronizarNotificacionesDelBackend(this@InicioJefaActivity)
+                    cargarAsistenciaDelBackend()
+                    actualizarPlatosVisuales()
+                    actualizarResumen()
+                    actualizarBadgeNotificaciones()
+                } catch (_: Exception) {
+                } finally {
+                    binding.swipeRefreshJefa.isRefreshing = false
+                }
             }
         }
     }

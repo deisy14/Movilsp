@@ -76,6 +76,7 @@ dependencies {
     // 🚀 LIBRERÍAS FALTANTES QUE ESTABAN ROMPIENDO EL XML 🚀
     implementation("androidx.viewpager2:viewpager2:1.1.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
+    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
 
     // CameraX para Reconocimiento Facial Biométrico
     val cameraxVersion = "1.3.4"

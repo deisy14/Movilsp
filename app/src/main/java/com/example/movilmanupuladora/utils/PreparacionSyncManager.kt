@@ -1529,6 +1529,50 @@ object PreparacionSyncManager {
     /**
      * Desasigna un plato de un servicio y fecha.
      */
+    private suspend fun buscarIdMenuEnBackend(
+        idSede: Int,
+        fecha: String,
+        idSeccion: Int
+    ): Int {
+        return try {
+            val mRes = RetrofitClient.apiService.obtenerMenusRaw()
+            if (!mRes.isSuccessful || mRes.body() == null) return 0
+            val root = mRes.body()!!
+            val arr = when {
+                root.isJsonArray -> root.asJsonArray
+                root.isJsonObject && root.asJsonObject.has("results") -> root.asJsonObject.getAsJsonArray("results")
+                root.isJsonObject && root.asJsonObject.has("data") -> root.asJsonObject.getAsJsonArray("data")
+                else -> null
+            } ?: return 0
+
+            for (el in arr) {
+                if (!el.isJsonObject) continue
+                val obj = el.asJsonObject
+                val mFecha = if (obj.has("fecha") && obj.get("fecha").isJsonPrimitive) obj.get("fecha").asString else ""
+                val mSecRaw = if (obj.has("id_seccion") && obj.get("id_seccion").isJsonPrimitive) obj.get("id_seccion").asInt else 0
+                val mJorRaw = if (obj.has("id_jornada") && obj.get("id_jornada").isJsonPrimitive) obj.get("id_jornada").asInt else 0
+                val mSede = if (obj.has("id_sede") && obj.get("id_sede").isJsonPrimitive) obj.get("id_sede").asInt else 0
+                val mInfo = if (obj.has("informacion_nutricional") && obj.get("informacion_nutricional").isJsonPrimitive) obj.get("informacion_nutricional").asString else ""
+                val secDetectada = when {
+                    mSecRaw > 0 -> mSecRaw
+                    Regex("\\[SEC:(\\d+)\\]").find(mInfo)?.groupValues?.getOrNull(1)?.toIntOrNull() != null ->
+                        Regex("\\[SEC:(\\d+)\\]").find(mInfo)!!.groupValues[1].toInt()
+                    mJorRaw == 3 -> 1
+                    mJorRaw == 5 -> if (mInfo.contains("merienda", ignoreCase = true)) 3 else 2
+                    else -> mJorRaw
+                }
+                if (mFecha.startsWith(fecha) && secDetectada == idSeccion && (mSede == idSede || mInfo.contains("[SEDE:$idSede]"))) {
+                    val id = if (obj.has("id_menu") && obj.get("id_menu").isJsonPrimitive) obj.get("id_menu").asInt
+                    else if (obj.has("id") && obj.get("id").isJsonPrimitive) obj.get("id").asInt else 0
+                    if (id > 0) return id
+                }
+            }
+            0
+        } catch (_: Exception) {
+            0
+        }
+    }
+
     suspend fun desasignarPlatoServicio(
         context: Context,
         servicio: String,
@@ -1541,6 +1585,19 @@ object PreparacionSyncManager {
                 val idSedeDes = SedeContratoManager.resolverIdSedeEfectivo(sessionMgr)
                 if (idSedeDes > 0) {
                     marcarMenuPendienteSync(context, idSedeDes, fecha, servicio.lowercase(), false)
+                    SessionManager.getToken(context)
+                    val idSeccion = when (servicio.lowercase()) {
+                        "desayuno" -> 1
+                        "merienda" -> 3
+                        else -> 2
+                    }
+                    val idMenu = buscarIdMenuEnBackend(idSedeDes, fecha, idSeccion)
+                    if (idMenu > 0) {
+                        val delRes = runCatching { RetrofitClient.apiService.eliminarMenu(idMenu) }.getOrNull()
+                        if (delRes?.isSuccessful != true) {
+                            Log.w(TAG, "No se pudo eliminar menú $idMenu en backend (HTTP ${delRes?.code()})")
+                        }
+                    }
                 }
             } else {
                 sessionMgr.desasignarPlatoServicio(context, servicio)

@@ -140,6 +140,7 @@ class MainActivity : AppCompatActivity() {
         // Configurar tarjeta de asistencia de estudiantes
         cargarAsistenciaLocal()
         configurarCardAsistencia()
+        configurarSwipeRefresh()
 
         // Configurar barra de navegación inferior
         NavigationHelper.setupBarraNavegacion(
@@ -195,6 +196,27 @@ class MainActivity : AppCompatActivity() {
                     Log.e("POLLING_MA", "Error en polling en vivo: ${e.message}")
                 }
                 delay(15000)
+            }
+        }
+    }
+
+    private fun configurarSwipeRefresh() {
+        binding.swipeRefreshMain.setColorSchemeColors(
+            Color.parseColor("#2B5424"),
+            Color.parseColor("#F4B41F")
+        )
+        binding.swipeRefreshMain.setOnRefreshListener {
+            lifecycleScope.launch {
+                try {
+                    com.example.movilmanupuladora.utils.PreparacionSyncManager
+                        .sincronizarDesdeBackend(this@MainActivity, forzar = true)
+                    cargarAsistenciaBackend()
+                    actualizarInformacionSeccion()
+                    cargarAsistenciaLocal()
+                } catch (_: Exception) {
+                } finally {
+                    binding.swipeRefreshMain.isRefreshing = false
+                }
             }
         }
     }
@@ -498,13 +520,10 @@ class MainActivity : AppCompatActivity() {
 
         // 1. Obtener los platos asignados por la Jefa para los 3 servicios del día
         val platoDes = sessionMgr.getPlatoDiaServicio(this, fechaHoy, "Desayuno")
-            ?: sessionMgr.getPlatoServicio(this, "Desayuno")
 
         val platoAlm = sessionMgr.getPlatoDiaServicio(this, fechaHoy, "Almuerzo")
-            ?: sessionMgr.getPlatoServicio(this, "Almuerzo")
 
         val platoMer = sessionMgr.getPlatoDiaServicio(this, fechaHoy, "Merienda")
-            ?: sessionMgr.getPlatoServicio(this, "Merienda")
 
         // 2. Asignar imágenes correspondientes a cada sector de la ruleta si existen (priorizando imagen IA/URL si existe)
         if (!platoDes.isNullOrBlank()) {
@@ -568,7 +587,6 @@ class MainActivity : AppCompatActivity() {
                 1 -> platoAlm
                 else -> platoMer
             }?.takeIf { it.isNotBlank() }
-            ?: sessionMgr.getPlatoJefa(this).takeIf { it.isNotBlank() }
         val platoActivo = platoActivoRaw?.trim()
             ?.replace(Regex("(?i)^men[uú]\\s*(?:n[°o.]?\\s*)?\\d*\\s*:\\s*"), "")
             ?.trim()

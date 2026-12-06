@@ -213,6 +213,11 @@ interface ApiService {
         @Body menuData: Map<String, @JvmSuppressWildcards Any?>
     ): Response<com.google.gson.JsonElement>
 
+    @DELETE("menus/{id}/")
+    suspend fun eliminarMenu(
+        @Path("id") id: Int
+    ): Response<Unit>
+
     // Asistencia diaria
     @GET("asistencia-diaria/?page_size=500")
     suspend fun obtenerAsistenciaDiaria():
