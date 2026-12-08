@@ -102,8 +102,10 @@ interface ApiService {
     ): Response<DetallePlato>
 
     // Inventario
-    @GET("inventario/?page_size=500")
-    suspend fun obtenerInventario(): Response<List<inventario>>
+    @GET("inventario/?page_size=150")
+    suspend fun obtenerInventario(
+        @Query("id_sede") idSede: Int? = null
+    ): Response<List<inventario>>
 
     @POST("inventario/")
     suspend fun crearInventario(
@@ -196,10 +198,10 @@ interface ApiService {
             Response<List<pasos_preparacion>>
 
     // Menús
-    @GET("menus/?page_size=500")
+    @GET("menus/?page_size=150")
     suspend fun obtenerMenus(): Response<List<menus>>
 
-    @GET("menus/?page_size=500")
+    @GET("menus/?page_size=150")
     suspend fun obtenerMenusRaw(): Response<com.google.gson.JsonElement>
 
     @POST("menus/")
@@ -219,7 +221,7 @@ interface ApiService {
     ): Response<Unit>
 
     // Asistencia diaria
-    @GET("asistencia-diaria/?page_size=500")
+    @GET("asistencia-diaria/?page_size=150")
     suspend fun obtenerAsistenciaDiaria():
             Response<List<com.example.movilmanupuladora.data.model.AsistenciaDiaria>>
 

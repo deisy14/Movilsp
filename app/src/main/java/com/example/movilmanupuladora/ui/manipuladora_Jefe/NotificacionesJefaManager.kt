@@ -196,14 +196,24 @@ object NotificacionesJefaManager {
         }
     }
 
+    private const val TTL_SYNC_NOTIFS_MS = 30_000L
+    private var ultimaSyncBackendMs = 0L
+
     /**
      * Sincroniza avisos y notificaciones históricas que provengan del backend (Django)
      * respetando sus fechas originales emitidas por el administrador o el sistema.
      */
-    suspend fun sincronizarNotificacionesDelBackend(context: Context) {
+    suspend fun sincronizarNotificacionesDelBackend(context: Context, forzar: Boolean = false) {
+        val ahora = System.currentTimeMillis()
+        if (!forzar && (ahora - ultimaSyncBackendMs) < TTL_SYNC_NOTIFS_MS) {
+            return
+        }
         try {
             val res = withContext(Dispatchers.IO) {
                 RetrofitClient.apiService.obtenerNotificacionesRaw()
+            }
+            if (res.isSuccessful) {
+                ultimaSyncBackendMs = System.currentTimeMillis()
             }
             val listaActual = obtenerNotificacionesSede(context).toMutableList()
 

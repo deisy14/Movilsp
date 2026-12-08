@@ -163,12 +163,20 @@ object ManipuladorasManager {
         return resultado
     }
 
+    private const val TTL_CARGA_MS = 120_000L
+    private var ultimaCargaBackendMs = 0L
+
     /**
      * Carga usuarios reales desde el backend que pertenezcan a la sede de la Jefa.
      * Incluye únicamente manipuladoras y personal de cocina activos de la sede.
      * Detecta si hay una nueva manipuladora creada y genera la notificación para la Jefa.
      */
-    suspend fun cargarDesdeBackend(context: Context? = null, idSedeJefa: Int? = null, sedeNombreJefa: String? = null) {
+    suspend fun cargarDesdeBackend(
+        context: Context? = null,
+        idSedeJefa: Int? = null,
+        sedeNombreJefa: String? = null,
+        forzar: Boolean = false
+    ) {
         val session = context?.let { SessionManager(it) }
         if (listaManipuladoras.isEmpty() && context != null) {
             cargarDesdeCache(context)
@@ -183,6 +191,12 @@ object ManipuladorasManager {
             listaManipuladoras.clear()
             ultimaSedeCargadaId = idSedeFinal
             ultimaSedeCargadaNombre = nombreSedeFinal
+            ultimaCargaBackendMs = 0L
+        }
+
+        val ahora = System.currentTimeMillis()
+        if (!forzar && listaManipuladoras.isNotEmpty() && (ahora - ultimaCargaBackendMs) < TTL_CARGA_MS) {
+            return
         }
 
         try {
@@ -223,6 +237,7 @@ object ManipuladorasManager {
                 RetrofitClient.apiService.obtenerUsuarios()
             }
             if (response.isSuccessful && !response.body().isNullOrEmpty()) {
+                ultimaCargaBackendMs = System.currentTimeMillis()
                 val todosUsuarios = response.body()!!
 
                 // Identificar a la jefa en la lista de usuarios para obtener sede precisa

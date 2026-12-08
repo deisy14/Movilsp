@@ -5,6 +5,8 @@ import com.example.movilmanupuladora.data.api.RetrofitClient
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 object SedeContratoManager {
@@ -187,8 +189,12 @@ object SedeContratoManager {
             val setNombres = mutableSetOf<String>()
             val jornadasEncontradas = mutableSetOf<String>()
 
-            // 1. Consultar contratos ordenados del ÚLTIMO activo al más antiguo (usando JsonElement para tolerar listas o paginación)
-            val contratosRawRes = RetrofitClient.apiService.obtenerContratosRaw()
+            // 1. Consultar contratos y relaciones de secciones en paralelo
+            val (contratosRawRes, sRes) = coroutineScope {
+                val dContratos = async(Dispatchers.IO) { RetrofitClient.apiService.obtenerContratosRaw() }
+                val dSecciones = async(Dispatchers.IO) { runCatching { RetrofitClient.apiService.obtenerContratosSeccionesMenuRaw() }.getOrNull() }
+                dContratos.await() to dSecciones.await()
+            }
             val seccionesUltimoContrato = mutableSetOf<String>()
             var encontradoEnUltimoContrato = false
 
@@ -227,8 +233,7 @@ object SedeContratoManager {
                 // Cargar todas las relaciones de contratos-secciones-menu (soportando array o { results: [...] })
                 val todasRelacionesSecciones = mutableListOf<Pair<Int, String>>()
                 try {
-                    val sRes = RetrofitClient.apiService.obtenerContratosSeccionesMenuRaw()
-                    if (sRes.isSuccessful && sRes.body() != null) {
+                    if (sRes != null && sRes.isSuccessful && sRes.body() != null) {
                         val rootS = sRes.body()!!
                         val arrS = when {
                             rootS.isJsonArray -> rootS.asJsonArray

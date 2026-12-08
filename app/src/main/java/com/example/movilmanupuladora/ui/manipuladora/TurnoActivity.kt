@@ -45,15 +45,18 @@ class TurnoActivity : AppCompatActivity() {
             insets
         }
 
-        cargarTurno()
+        val turnoJob = cargarTurno()
 
         binding.cardPlato.setOnClickListener {
             irSiguientePantalla()
         }
 
-        // Mostrar la animación máximo ~4 segundos y pasar automáticamente al inicio de Manipuladora
+        // Esperar a que cargue el turno (tope máximo ~1.5s para no bloquear la entrada) y pasar al inicio
         lifecycleScope.launch {
-            kotlinx.coroutines.delay(4000)
+            kotlinx.coroutines.delay(350)
+            kotlinx.coroutines.withTimeoutOrNull(1200L) {
+                turnoJob.join()
+            }
             irSiguientePantalla()
         }
     }
@@ -65,7 +68,7 @@ class TurnoActivity : AppCompatActivity() {
             .ifBlank { raw.trim() }
     }
 
-    private fun cargarTurno() {
+    private fun cargarTurno(): kotlinx.coroutines.Job {
         val sessionMgr = SessionManager(this)
         val platoJefa = sessionMgr.getPlatoJefa(this)
         val componenteAsignado = sessionMgr.getComponenteAsignado(this)
@@ -95,10 +98,10 @@ class TurnoActivity : AppCompatActivity() {
         binding.txtSeccionTurno.text = "Cargando..."
         binding.txtMensajeTurno.text = "Cargando..."
 
-        lifecycleScope.launch {
+        return lifecycleScope.launch {
             try {
-                // Sincronizar desde la nube para que aparezca la asignación más reciente hecha por la Jefa
-                PreparacionSyncManager.sincronizarDesdeBackend(this@TurnoActivity, forzar = true)
+                // Respetar TTL si SiraeApp ya sincronizó al arrancar
+                PreparacionSyncManager.sincronizarDesdeBackend(this@TurnoActivity, forzar = false)
 
                 val todas = PreparacionSyncManager.obtenerMisAsignaciones(this@TurnoActivity)
                 val pendientes = todas.filter {

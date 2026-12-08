@@ -26,6 +26,7 @@ import com.example.movilmanupuladora.utils.NavigationHelperJefa
 import com.example.movilmanupuladora.utils.PreparacionSyncManager
 import com.example.movilmanupuladora.utils.SedeContratoManager
 import com.example.movilmanupuladora.utils.SessionManager
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -118,22 +119,10 @@ class InicioJefaActivity : AppCompatActivity() {
         configurarEventos()
         configurarNavegacionInferior()
         configurarSwipeRefresh()
-
-        // Monitoreo periódico en segundo plano para reflejar nuevas notificaciones y cierres de platos automáticamente
-        lifecycleScope.launch {
-            while (isActive) {
-                delay(15000)
-                try {
-                    PreparacionSyncManager.sincronizarDesdeBackend(this@InicioJefaActivity, forzar = true)
-                    NotificacionesJefaManager.sincronizarNotificacionesDelBackend(this@InicioJefaActivity)
-                    actualizarPlatosVisuales()
-                    actualizarBadgeNotificaciones()
-                } catch (_: Exception) { }
-            }
-        }
     }
 
     private var ultimaFechaVista: String = ""
+    private var jobPollingJefa: Job? = null
 
     override fun onResume() {
         super.onResume()
@@ -148,16 +137,17 @@ class InicioJefaActivity : AppCompatActivity() {
         actualizarResumen()
         actualizarPlatosVisuales()
         actualizarBadgeNotificaciones()
+        iniciarPollingJefa()
 
         lifecycleScope.launch {
             val idSede = SedeContratoManager.resolverIdSedeEfectivo(sessionManager)
                 .takeIf { it > 0 } ?: sessionManager.getSedeId().takeIf { it > 0 }
             val sedeNombre = sessionManager.getSedeNombre()
 
-            // 2. PRIORIDAD 1: Traer los últimos menús y secciones del contrato sin competir con otras peticiones
+            // 2. PRIORIDAD 1: Traer menús y secciones del contrato respetando TTL de caché
             val menusJob = launch {
                 try {
-                    PreparacionSyncManager.sincronizarMenusPorFechaDesdeBackend(this@InicioJefaActivity, forzar = true)
+                    PreparacionSyncManager.sincronizarMenusPorFechaDesdeBackend(this@InicioJefaActivity, forzar = false)
                     actualizarPlatosVisuales()
                 } catch (_: Exception) { }
             }
@@ -177,7 +167,7 @@ class InicioJefaActivity : AppCompatActivity() {
             cargarAsistenciaDelBackend()
             launch {
                 try {
-                    PreparacionSyncManager.sincronizarDesdeBackend(this@InicioJefaActivity)
+                    PreparacionSyncManager.sincronizarDesdeBackend(this@InicioJefaActivity, forzar = false)
                     actualizarPlatosVisuales()
                 } catch (_: Exception) { }
             }
@@ -190,6 +180,34 @@ class InicioJefaActivity : AppCompatActivity() {
             launch {
                 try {
                     NotificacionesJefaManager.sincronizarNotificacionesDelBackend(this@InicioJefaActivity)
+                    actualizarBadgeNotificaciones()
+                } catch (_: Exception) { }
+            }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        jobPollingJefa?.cancel()
+        jobPollingJefa = null
+    }
+
+    override fun onStop() {
+        super.onStop()
+        jobPollingJefa?.cancel()
+        jobPollingJefa = null
+    }
+
+    private fun iniciarPollingJefa() {
+        jobPollingJefa?.cancel()
+        // Monitoreo periódico en segundo plano mientras la pantalla está activa, respetando TTL de caché
+        jobPollingJefa = lifecycleScope.launch {
+            while (isActive) {
+                delay(15000)
+                try {
+                    PreparacionSyncManager.sincronizarDesdeBackend(this@InicioJefaActivity, forzar = false)
+                    NotificacionesJefaManager.sincronizarNotificacionesDelBackend(this@InicioJefaActivity)
+                    actualizarPlatosVisuales()
                     actualizarBadgeNotificaciones()
                 } catch (_: Exception) { }
             }
@@ -210,8 +228,8 @@ class InicioJefaActivity : AppCompatActivity() {
                     PreparacionSyncManager.sincronizarMenusPorFechaDesdeBackend(this@InicioJefaActivity, forzar = true)
                     SedeContratoManager.sincronizarSeccionesContrato(this@InicioJefaActivity, idSede ?: 0, forzar = true)
                     PreparacionSyncManager.sincronizarDesdeBackend(this@InicioJefaActivity, forzar = true)
-                    ManipuladorasManager.cargarDesdeBackend(this@InicioJefaActivity, idSede, sedeNombre)
-                    NotificacionesJefaManager.sincronizarNotificacionesDelBackend(this@InicioJefaActivity)
+                    ManipuladorasManager.cargarDesdeBackend(this@InicioJefaActivity, idSede, sedeNombre, forzar = true)
+                    NotificacionesJefaManager.sincronizarNotificacionesDelBackend(this@InicioJefaActivity, forzar = true)
                     cargarAsistenciaDelBackend()
                     actualizarPlatosVisuales()
                     actualizarResumen()

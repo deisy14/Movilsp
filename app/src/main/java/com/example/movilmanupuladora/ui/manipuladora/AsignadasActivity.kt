@@ -11,6 +11,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import com.example.movilmanupuladora.R
 import com.example.movilmanupuladora.databinding.ActivityAsignadasBinding
@@ -67,13 +70,21 @@ class AsignadasActivity : AppCompatActivity() {
         configurarListaOperarias()
         configurarNavegacion()
 
+        primeraCargaEnCurso = true
         sincronizarConBackend()
         cargarDatosRealesAsignadas()
     }
 
+    private var primeraCargaEnCurso = false
+    private var ultimaCargaRealesMs = 0L
+
     override fun onResume() {
         super.onResume()
         configurarEncabezadoYPlato()
+        if (primeraCargaEnCurso) {
+            primeraCargaEnCurso = false
+            return
+        }
         sincronizarConBackend()
         cargarDatosRealesAsignadas()
     }
@@ -750,31 +761,49 @@ class AsignadasActivity : AppCompatActivity() {
     }
 
     private fun cargarDatosRealesAsignadas() {
+        val ahora = System.currentTimeMillis()
+        if (ahora - ultimaCargaRealesMs < 30_000L) {
+            return
+        }
+        ultimaCargaRealesMs = ahora
         lifecycleScope.launch {
             try {
                 com.example.movilmanupuladora.utils.SessionManager.getToken(this@AsignadasActivity)
                 val sedeId = sessionMgr.getSedeId()
+                val api = com.example.movilmanupuladora.data.api.RetrofitClient.apiService
+
+                val (respAsist, respInv, respMenus) = coroutineScope {
+                    val dAsist = async(Dispatchers.IO) {
+                        runCatching {
+                            com.example.movilmanupuladora.data.repository.AsistenciaRepository(api).obtenerAsistencias()
+                        }.getOrNull()
+                    }
+                    val dInv = async(Dispatchers.IO) {
+                        runCatching {
+                            api.obtenerInventario(idSede = sedeId.takeIf { it > 0 })
+                        }.getOrNull()
+                    }
+                    val dMenus = async(Dispatchers.IO) {
+                        runCatching {
+                            com.example.movilmanupuladora.data.repository.MenuRepository(api).obtenerMenus()
+                        }.getOrNull()
+                    }
+                    Triple(dAsist.await(), dInv.await(), dMenus.await())
+                }
 
                 // 1. Raciones reales desde AsistenciaDiaria
-                runCatching {
-                    val respAsist = com.example.movilmanupuladora.data.repository.AsistenciaRepository(
-                        com.example.movilmanupuladora.data.api.RetrofitClient.apiService
-                    ).obtenerAsistencias()
-                    if (respAsist.isSuccessful && respAsist.body() != null) {
-                        val hoy = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-                        val lista = respAsist.body()!!
-                        val deHoy = lista.filter { it.fecha.startsWith(hoy) }.ifEmpty { lista }
-                        val total = deHoy.sumOf { it.ninosPresentes }
-                        if (total > 0) {
-                            binding.tvRacionesAsignadas.text = "$total RACIONES PAE"
-                        }
+                if (respAsist != null && respAsist.isSuccessful && respAsist.body() != null) {
+                    val hoy = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+                    val lista = respAsist.body()!!
+                    val deHoy = lista.filter { it.fecha.startsWith(hoy) }.ifEmpty { lista }
+                    val total = deHoy.sumOf { it.ninosPresentes }
+                    if (total > 0) {
+                        binding.tvRacionesAsignadas.text = "$total RACIONES PAE"
                     }
                 }
 
                 // 2. Estado real de insumos en bodega
-                runCatching {
-                    val api = com.example.movilmanupuladora.data.api.RetrofitClient.apiService
-                    val respInv = api.obtenerInventario()
+                if (respInv != null) {
                     val items = respInv.body().orEmpty().filter {
                         sedeId <= 0 || it.idSede == null || it.idSede == sedeId
                     }
@@ -786,19 +815,14 @@ class AsignadasActivity : AppCompatActivity() {
                 }
 
                 // 3. Información nutricional real desde Menús
-                runCatching {
-                    val respMenus = com.example.movilmanupuladora.data.repository.MenuRepository(
-                        com.example.movilmanupuladora.data.api.RetrofitClient.apiService
-                    ).obtenerMenus()
-                    if (respMenus.isSuccessful && respMenus.body() != null) {
-                        val hoy = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-                        val menus = respMenus.body()!!
-                        val menuActivo = menus.firstOrNull {
-                            it.fecha?.startsWith(hoy) == true && !it.informacion_nutricional.isNullOrBlank()
-                        } ?: menus.lastOrNull { !it.informacion_nutricional.isNullOrBlank() }
-                        infoNutricionalMenu = menuActivo?.informacion_nutricional
-                        actualizarVistaNutricional()
-                    }
+                if (respMenus != null && respMenus.isSuccessful && respMenus.body() != null) {
+                    val hoy = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+                    val menus = respMenus.body()!!
+                    val menuActivo = menus.firstOrNull {
+                        it.fecha?.startsWith(hoy) == true && !it.informacion_nutricional.isNullOrBlank()
+                    } ?: menus.lastOrNull { !it.informacion_nutricional.isNullOrBlank() }
+                    infoNutricionalMenu = menuActivo?.informacion_nutricional
+                    actualizarVistaNutricional()
                 }
             } catch (_: Exception) { }
         }

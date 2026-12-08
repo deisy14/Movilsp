@@ -60,6 +60,7 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
     private var esSemanaAprobadaFijada = false
     private var carouselPageCallback: ViewPager2.OnPageChangeCallback? = null
     private val cacheSugerenciasIA = mutableMapOf<Int, List<SugerenciaIAItem>>()
+    private val sugerenciasEnVuelo = mutableMapOf<Int, kotlinx.coroutines.Deferred<Pair<List<SugerenciaIAItem>, Int?>>>()
     private val platosSugeridosIA = mutableMapOf<Int, List<InicioJefaActivity.Plato>>()
 
     private var platoSeleccionadoDesayuno: InicioJefaActivity.Plato? = null
@@ -161,18 +162,23 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
             cargarPlatosSeleccionados()
             configurarViewPagerCarousel()
             configurarMenuDisponiblePAE()
+            primeraCargaEnCurso = true
             cargarPlatosDesdeBackend()
             consultarEstadoAprobacionYDevolucion()
             cargarSugerenciasSegunInventario(obtenerIdSeccionActual())
 
             lifecycleScope.launch {
-                val idSede = SedeContratoManager.resolverIdSedeEfectivo(sessionManager)
-                SedeContratoManager.sincronizarSeccionesContrato(this@PlanificacionSemanalJefaActivity, idSede)
-                PreparacionSyncManager.sincronizarMenusPorFechaDesdeBackend(this@PlanificacionSemanalJefaActivity)
-                configurarTabsComida()
-                configurarBotonesSeccionesIA()
-                renderizarNumerosSemanaSiguiente()
-                cargarPlatosSeleccionados()
+                try {
+                    val idSede = SedeContratoManager.resolverIdSedeEfectivo(sessionManager)
+                    SedeContratoManager.sincronizarSeccionesContrato(this@PlanificacionSemanalJefaActivity, idSede)
+                    PreparacionSyncManager.sincronizarMenusPorFechaDesdeBackend(this@PlanificacionSemanalJefaActivity)
+                    configurarTabsComida()
+                    configurarBotonesSeccionesIA()
+                    renderizarNumerosSemanaSiguiente()
+                    cargarPlatosSeleccionados()
+                } finally {
+                    primeraCargaEnCurso = false
+                }
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -189,8 +195,14 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
         })
     }
 
+    private var primeraCargaEnCurso = false
+
     override fun onResume() {
         super.onResume()
+        if (primeraCargaEnCurso) {
+            primeraCargaEnCurso = false
+            return
+        }
         configurarTabsComida()
         configurarBotonesSeccionesIA()
         cargarPlatosDesdeBackend()
@@ -201,7 +213,7 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
         cargarSugerenciasSegunInventario(obtenerIdSeccionActual())
 
         lifecycleScope.launch {
-            val idSede = sessionManager.getSedeId().takeIf { it > 0 } ?: 1
+            val idSede = SedeContratoManager.resolverIdSedeEfectivo(sessionManager)
             SedeContratoManager.sincronizarSeccionesContrato(this@PlanificacionSemanalJefaActivity, idSede)
             PreparacionSyncManager.sincronizarMenusPorFechaDesdeBackend(this@PlanificacionSemanalJefaActivity)
             configurarTabsComida()
@@ -924,64 +936,75 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
                     } catch (_: Exception) { }
                 }
 
-                val request = SugerenciasRecetasRequest(
-                    idSede = idSede,
-                    ninosPresentes = if (ninos > 0) ninos else 0,
-                    idSeccion = idSeccion,
-                    preferencia = ""
-                )
-                val response = RetrofitClient.apiService.sugerirRecetas(request)
-                if (response.isSuccessful && response.body() != null) {
-                    val body = response.body()!!
-                    // Cero platos fijos quemados del PAE: solo platos sugeridos por la IA
-                    val rawSugerencias = body.sugerenciasIaEstructuradas.orEmpty()
-                    val lista = if (rawSugerencias.isNotEmpty()) {
-                        rawSugerencias.distinctBy { it.nombrePlato.trim().lowercase() }
-                    } else {
-                        // Generar opciones creativas de IA si el backend devolvió lista vacía
-                        generarOpcionesIAFallback(idSeccion, ninos)
-                    }
-
-                    if (lista.isNotEmpty()) {
-                        cacheSugerenciasIA[idSeccion] = lista
-
-                        val platosMapeados = lista.map { item ->
-                            val comp = item.componente.ifBlank {
-                                item.ingredientes.joinToString(", ") { it.nombreIngrediente }
-                            }
-                            val idReal = item.idPlato ?: Math.abs(item.nombrePlato.hashCode())
-                            val urlAi = item.obtenerUrlImagenReal()
-                            val compTexto = if (comp.isNotBlank()) comp else "Aporte calórico balanceado con IA según inventario"
-                            sessionManager.savePlatoMetaCache(
-                                this@PlanificacionSemanalJefaActivity,
-                                item.nombrePlato,
-                                urlAi,
-                                compTexto
-                            )
-                            InicioJefaActivity.Plato(
-                                id = idReal,
-                                nombre = item.nombrePlato,
-                                componente = compTexto,
-                                imagen = 0,
-                                imagenUrl = urlAi
-                            )
-                        }
-
-                        platosSugeridosIA[idSeccion] = platosMapeados
-                        configurarViewPagerCarousel()
-
-                        val viables = lista.count { it.viableConInventario }
-                        val momento = obtenerNombreComidaActual().lowercase()
-                        binding.txtSubtituloIA.text = if (viables > 0) {
-                            "$viables ${if (viables == 1) "menú viable" else "menús viables"} según stock en bodega"
+                val deferred = sugerenciasEnVuelo[idSeccion] ?: lifecycleScope.async(kotlinx.coroutines.Dispatchers.IO) {
+                    val request = SugerenciasRecetasRequest(
+                        idSede = idSede,
+                        ninosPresentes = if (ninos > 0) ninos else 0,
+                        idSeccion = idSeccion,
+                        preferencia = ""
+                    )
+                    val response = RetrofitClient.apiService.sugerirRecetas(request)
+                    if (response.isSuccessful && response.body() != null) {
+                        val body = response.body()!!
+                        // Cero platos fijos quemados del PAE: solo platos sugeridos por la IA
+                        val rawSugerencias = body.sugerenciasIaEstructuradas.orEmpty()
+                        val lista = if (rawSugerencias.isNotEmpty()) {
+                            rawSugerencias.distinctBy { it.nombrePlato.trim().lowercase() }
                         } else {
-                            "Menús de $momento calculados con IA"
+                            // Generar opciones creativas de IA si el backend devolvió lista vacía
+                            generarOpcionesIAFallback(idSeccion, ninos)
                         }
-
-                        if (lista.isNotEmpty()) {
-                            pintarIngredientesEnPantalla(lista.first(), body.ninosPresentes ?: ninos)
-                        }
+                        lista to body.ninosPresentes
+                    } else {
+                        emptyList<SugerenciaIAItem>() to null
                     }
+                }.also { sugerenciasEnVuelo[idSeccion] = it }
+
+                val (lista, ninosBody) = try {
+                    deferred.await()
+                } finally {
+                    if (sugerenciasEnVuelo[idSeccion] === deferred) {
+                        sugerenciasEnVuelo.remove(idSeccion)
+                    }
+                }
+
+                if (lista.isNotEmpty()) {
+                    cacheSugerenciasIA[idSeccion] = lista
+
+                    val platosMapeados = lista.map { item ->
+                        val comp = item.componente.ifBlank {
+                            item.ingredientes.joinToString(", ") { it.nombreIngrediente }
+                        }
+                        val idReal = item.idPlato ?: Math.abs(item.nombrePlato.hashCode())
+                        val urlAi = item.obtenerUrlImagenReal()
+                        val compTexto = if (comp.isNotBlank()) comp else "Aporte calórico balanceado con IA según inventario"
+                        sessionManager.savePlatoMetaCache(
+                            this@PlanificacionSemanalJefaActivity,
+                            item.nombrePlato,
+                            urlAi,
+                            compTexto
+                        )
+                        InicioJefaActivity.Plato(
+                            id = idReal,
+                            nombre = item.nombrePlato,
+                            componente = compTexto,
+                            imagen = 0,
+                            imagenUrl = urlAi
+                        )
+                    }
+
+                    platosSugeridosIA[idSeccion] = platosMapeados
+                    configurarViewPagerCarousel()
+
+                    val viables = lista.count { it.viableConInventario }
+                    val momento = obtenerNombreComidaActual().lowercase()
+                    binding.txtSubtituloIA.text = if (viables > 0) {
+                        "$viables ${if (viables == 1) "menú viable" else "menús viables"} según stock en bodega"
+                    } else {
+                        "Menús de $momento calculados con IA"
+                    }
+
+                    pintarIngredientesEnPantalla(lista.first(), ninosBody ?: ninos)
                 }
             } catch (_: Exception) { }
         }
@@ -2253,6 +2276,16 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             try {
+                val enVuelo = sugerenciasEnVuelo[idSeccion]
+                if (enVuelo != null) {
+                    val (lista, ninosBody) = runCatching { enVuelo.await() }.getOrDefault(emptyList<SugerenciaIAItem>() to null)
+                    if (lista.isNotEmpty()) {
+                        cacheSugerenciasIA[idSeccion] = lista
+                        val sugerencia = lista[posicionCarrusel % lista.size]
+                        pintarIngredientesEnPantalla(sugerencia, ninosBody ?: ninos)
+                        return@launch
+                    }
+                }
                 if (ninos <= 0) {
                     try {
                         val resAsist = RetrofitClient.apiService.obtenerAsistenciaDiaria()
@@ -2381,9 +2414,8 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
     private fun cargarPlatosDesdeBackend() {
         lifecycleScope.launch {
             try {
-                val platosRes = menuRepository.obtenerPlatos()
-                if (platosRes.isSuccessful && !platosRes.body().isNullOrEmpty()) {
-                    val lista = platosRes.body()!!
+                val lista = PreparacionSyncManager.obtenerPlatosConCache(this@PlanificacionSemanalJefaActivity)
+                if (lista.isNotEmpty()) {
                     val tempDes = mutableListOf<InicioJefaActivity.Plato>()
                     val tempAlm = mutableListOf<InicioJefaActivity.Plato>()
                     val tempMer = mutableListOf<InicioJefaActivity.Plato>()

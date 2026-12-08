@@ -104,6 +104,7 @@ class MainActivity : AppCompatActivity() {
         configurarBotonesJornadaInicio()
         configurarGiroRuleta()
         actualizarBadgeNotificaciones()
+        primeraCargaEnCurso = true
         cargarDatosDesdeBackend()
         actualizarSumatoriaAsistencia()
 
@@ -119,7 +120,10 @@ class MainActivity : AppCompatActivity() {
                 com.example.movilmanupuladora.utils.PreparacionSyncManager.sincronizarDesdeBackend(this@MainActivity)
                 actualizarInformacionSeccion()
                 cargarAsistenciaLocal()
-            } catch (_: Exception) { }
+            } catch (_: Exception) {
+            } finally {
+                primeraCargaEnCurso = false
+            }
         }
 
         binding.includeStickyBar.btnNotificaciones.setOnClickListener {
@@ -150,11 +154,17 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private var primeraCargaEnCurso = false
+    private var ultimaCargaDatosMs = 0L
+
     override fun onResume() {
         super.onResume()
         cargarAsistenciaLocal()
         actualizarBadgeNotificaciones()
         iniciarPollingAsistenciaEnVivo()
+        if (primeraCargaEnCurso) {
+            return
+        }
         lifecycleScope.launch {
             aplicarFiltrosContratoSede()
             try {
@@ -174,12 +184,14 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         jobPollingAsistencia?.cancel()
+        jobPollingAsistencia = null
     }
 
     private fun iniciarPollingAsistenciaEnVivo() {
         jobPollingAsistencia?.cancel()
         jobPollingAsistencia = lifecycleScope.launch {
             while (isActive) {
+                delay(15000)
                 try {
                     // 1. Sincronizar en tiempo real el plato, componente asignado a la manipuladora y asistencia
                     com.example.movilmanupuladora.utils.PreparacionSyncManager.sincronizarDesdeBackend(this@MainActivity)
@@ -195,7 +207,6 @@ class MainActivity : AppCompatActivity() {
                 } catch (e: Exception) {
                     Log.e("POLLING_MA", "Error en polling en vivo: ${e.message}")
                 }
-                delay(15000)
             }
         }
     }
@@ -715,23 +726,31 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun cargarDatosDesdeBackend() {
+        val ahora = System.currentTimeMillis()
+        if (ahora - ultimaCargaDatosMs < 120_000L && listaPlatos.isNotEmpty() && listaSecciones.isNotEmpty()) {
+            return
+        }
         lifecycleScope.launch {
             try {
-                val resPlatos = menuRepository.obtenerPlatos()
-                if (resPlatos.isSuccessful && !resPlatos.body().isNullOrEmpty()) {
-                    listaPlatos = resPlatos.body()!!
-                    com.example.movilmanupuladora.data.model.MenuPaeCatalog.registrarPlatosDesdeBackend(listaPlatos)
+                val (platosCargados, resSecciones, resDetalles) = coroutineScope {
+                    val dPlatos = async(Dispatchers.IO) {
+                        com.example.movilmanupuladora.utils.PreparacionSyncManager.obtenerPlatosConCache(this@MainActivity)
+                    }
+                    val dSecciones = async(Dispatchers.IO) { menuRepository.obtenerSeccionesMenu() }
+                    val dDetalles = async(Dispatchers.IO) { menuRepository.obtenerDetallePlatos() }
+                    Triple(dPlatos.await(), dSecciones.await(), dDetalles.await())
                 }
 
-                val resSecciones = menuRepository.obtenerSeccionesMenu()
+                if (platosCargados.isNotEmpty()) {
+                    listaPlatos = platosCargados
+                }
                 if (resSecciones.isSuccessful && !resSecciones.body().isNullOrEmpty()) {
                     listaSecciones = resSecciones.body()!!
                 }
-
-                val resDetalles = menuRepository.obtenerDetallePlatos()
                 if (resDetalles.isSuccessful && !resDetalles.body().isNullOrEmpty()) {
                     listaDetalles = resDetalles.body()!!
                 }
+                ultimaCargaDatosMs = System.currentTimeMillis()
 
                 actualizarInformacionSeccion()
                 configurarMenusAnteriores()

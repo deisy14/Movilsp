@@ -47,14 +47,8 @@ class SiraeApp : Application() {
                         if (urls.isNotEmpty()) ImageLoaderUtil.precargarUrls(this@SiraeApp, urls)
                     }
                     com.example.movilmanupuladora.ui.manipuladora_Jefe.ManipuladorasManager.cargarDesdeCache(this@SiraeApp)
-                    MenuRepository(RetrofitClient.apiService).obtenerPlatos()
-                    val sm = SessionManager(this@SiraeApp)
+                    com.example.movilmanupuladora.utils.PreparacionSyncManager.obtenerPlatosConCache(this@SiraeApp)
                     com.example.movilmanupuladora.utils.PreparacionSyncManager.sincronizarDesdeBackend(this@SiraeApp)
-                    com.example.movilmanupuladora.ui.manipuladora_Jefe.ManipuladorasManager.cargarDesdeBackend(
-                        this@SiraeApp,
-                        sm.getSedeId().takeIf { it > 0 },
-                        sm.getSedeNombre()
-                    )
                 } catch (_: Exception) { }
             }
         }
