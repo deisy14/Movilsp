@@ -85,6 +85,7 @@ object MiPreparacionBottomSheetHelper {
                         nuevoEstado = PreparacionEstadoManager.ESTADO_FINALIZADA
                     )
                     if (platoNombre.isNotBlank()) {
+                        PreparacionSyncManager.intentarCerrarPlatoCompleto(activity, platoNombre)
                         PreparacionSyncManager.descontarInventarioPorFinalizacion(
                             context = activity,
                             nombrePlato = platoNombre,

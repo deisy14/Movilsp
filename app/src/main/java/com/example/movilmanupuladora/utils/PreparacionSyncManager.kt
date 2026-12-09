@@ -1862,7 +1862,7 @@ object PreparacionSyncManager {
                 val pDef = async { runCatching { RetrofitClient.apiService.obtenerPlatos() }.getOrNull() }
                 val aDef = async { runCatching { RetrofitClient.apiService.obtenerAsistenciaDiaria() }.getOrNull() }
                 val gDef = async { runCatching { RetrofitClient.apiService.obtenerGramajes() }.getOrNull() }
-                val iDef = async { runCatching { RetrofitClient.apiService.obtenerInventario() }.getOrNull() }
+                val iDef = async { runCatching { RetrofitClient.apiService.obtenerInventario(idSede = idSede) }.getOrNull() }
                 listOf(pDef.await(), aDef.await(), gDef.await(), iDef.await())
             }
 
@@ -2106,6 +2106,55 @@ object PreparacionSyncManager {
                 else -> 3
             }
         }
+    }
+
+    /**
+     * Indica si TODOS los componentes asignados del equipo para un servicio están finalizados.
+     * Evita marcar el plato completo como "Finalizado ✓" cuando solo una manipuladora terminó su parte.
+     */
+    fun estaServicioFinalizadoEnEquipo(context: Context, servicio: String): Boolean {
+        val delServicio = ultimoEquipoSyncSede.filter { it.servicio.equals(servicio, ignoreCase = true) }
+        if (delServicio.isNotEmpty()) {
+            return delServicio.all {
+                it.estado.contains("final", ignoreCase = true) ||
+                    it.estado.contains("complet", ignoreCase = true)
+            }
+        }
+        val sessionMgr = SessionManager(context)
+        val fechaHoy = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+        val estadoMenu = sessionMgr.getEstadoMenuDiaServicio(context, fechaHoy, servicio)
+        return estadoMenu.contains("final", ignoreCase = true) ||
+            estadoMenu.contains("complet", ignoreCase = true)
+    }
+
+    /**
+     * Intenta cerrar el plato completo en el backend (/api/preparacion-asignada/finalizar-plato/)
+     * para descontar inventario y registrar SalidaInventario en el Kárdex cuando todos los componentes terminaron.
+     */
+    suspend fun intentarCerrarPlatoCompleto(context: Context, platoNombre: String) {
+        if (platoNombre.isBlank()) return
+        try {
+            SessionManager.getToken(context)
+            val sessionMgr = SessionManager(context)
+            val idSede = SedeContratoManager.resolverIdSedeEfectivo(sessionMgr)
+            if (idSede <= 0) return
+            val platos = obtenerPlatosConCache(context)
+            val buscado = normalizar(SessionManager.limpiarPrefijoMenu(platoNombre))
+            val platoMatch = platos.firstOrNull { p ->
+                val nom = normalizar(SessionManager.limpiarPrefijoMenu(p.nombrePlato.orEmpty()))
+                buscado.isNotBlank() && nom.isNotBlank() &&
+                    (nom == buscado || nom.contains(buscado) || buscado.contains(nom))
+            } ?: return
+            val fechaHoy = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+            RetrofitClient.apiService.finalizarPlatoCompleto(
+                com.example.movilmanupuladora.data.model.FinalizarPlatoRequest(
+                    idPlato = platoMatch.idPlato,
+                    idSede = idSede,
+                    fecha = fechaHoy,
+                    forzar = false
+                )
+            )
+        } catch (_: Exception) { }
     }
 
     /**
