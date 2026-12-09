@@ -246,17 +246,22 @@ class PreparacionActivity : AppCompatActivity() {
         binding.contenedorPasos.visibility = View.GONE
         lifecycleScope.launch {
             try {
-                val (resPlatos, response) = coroutineScope {
+                val (platosLista, response) = coroutineScope {
                     val pDef = if (nombrePlatoActual.isNotBlank()) {
-                        async { runCatching { RetrofitClient.apiService.obtenerPlatos() }.getOrNull() }
+                        async {
+                            runCatching {
+                                com.example.movilmanupuladora.utils.PreparacionSyncManager
+                                    .obtenerPlatosConCache(this@PreparacionActivity)
+                            }.getOrNull().orEmpty()
+                        }
                     } else null
                     val sDef = async { runCatching { RetrofitClient.apiService.obtenerPasosPreparacion() }.getOrNull() }
-                    Pair(pDef?.await(), sDef.await())
+                    Pair(pDef?.await().orEmpty(), sDef.await())
                 }
 
                 val buscado = normalizarTexto(SessionManager.limpiarPrefijoMenu(nombrePlatoActual))
-                val platoMatch = if (resPlatos != null && resPlatos.isSuccessful && !resPlatos.body().isNullOrEmpty()) {
-                    resPlatos.body()!!.firstOrNull { p ->
+                val platoMatch = if (platosLista.isNotEmpty()) {
+                    platosLista.firstOrNull { p ->
                         val nom = normalizarTexto(SessionManager.limpiarPrefijoMenu(p.nombrePlato.orEmpty()))
                         (idPlatoLocal > 0 && p.idPlato == idPlatoLocal) ||
                             (buscado.isNotBlank() && nom.isNotBlank() && (nom == buscado || nom.contains(buscado) || buscado.contains(nom)))
@@ -288,48 +293,6 @@ class PreparacionActivity : AppCompatActivity() {
                                 descripcionPaso = p.descripcionPaso.orEmpty()
                             )
                         }
-                }
-
-                // Respaldo 2: receta sugerida por la IA (/api/sugerencias-recetas/)
-                if (pasosPlato.isEmpty() && buscado.isNotBlank()) {
-                    val sm = SessionManager(this@PreparacionActivity)
-                    val idSede = com.example.movilmanupuladora.utils.SedeContratoManager
-                        .resolverIdSedeEfectivo(sm)
-                        .takeIf { it > 0 } ?: sm.getSedeId().takeIf { it > 0 } ?: 1
-                    val fechaHoy = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
-                        .format(java.util.Date())
-                    val ninosReales = com.example.movilmanupuladora.ui.manipuladora_Jefe.AsistenciaManager
-                        .obtenerTotalFecha(this@PreparacionActivity, fechaHoy)
-                        .takeIf { it > 0 } ?: 1
-                    val seccionesAProbar = listOf(1, 2, 3)
-                    for (sec in seccionesAProbar) {
-                        val sugRes = runCatching {
-                            RetrofitClient.apiService.sugerirRecetas(
-                                com.example.movilmanupuladora.data.model.SugerenciasRecetasRequest(
-                                    idSede = idSede,
-                                    ninosPresentes = ninosReales,
-                                    idSeccion = sec
-                                )
-                            )
-                        }.getOrNull()
-                        val sugerencias = sugRes?.body()?.sugerenciasIaEstructuradas.orEmpty()
-                        val sugMatch = sugerencias.firstOrNull { s ->
-                            val sNom = normalizarTexto(SessionManager.limpiarPrefijoMenu(s.nombrePlato))
-                            sNom.isNotBlank() && (sNom == buscado || sNom.contains(buscado) || buscado.contains(sNom))
-                        }
-                        val pasosIA = sugMatch?.pasos.orEmpty().filter { it.isNotBlank() }
-                        if (pasosIA.isNotEmpty()) {
-                            pasosPlato = pasosIA.mapIndexed { idx, txt ->
-                                pasos_preparacion(
-                                    idPlato = idPlatoLocal.coerceAtLeast(0),
-                                    componente = componenteAsignado,
-                                    numeroPaso = (idx + 1).toString(),
-                                    descripcionPaso = txt.trim()
-                                )
-                            }
-                            break
-                        }
-                    }
                 }
 
                 val compBuscado = normalizarTexto(componenteAsignado.orEmpty())

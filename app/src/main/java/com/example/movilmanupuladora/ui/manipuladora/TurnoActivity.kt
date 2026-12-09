@@ -45,18 +45,9 @@ class TurnoActivity : AppCompatActivity() {
             insets
         }
 
-        val turnoJob = cargarTurno()
+        cargarTurno()
 
         binding.cardPlato.setOnClickListener {
-            irSiguientePantalla()
-        }
-
-        // Esperar a que cargue el turno (tope máximo ~1.5s para no bloquear la entrada) y pasar al inicio
-        lifecycleScope.launch {
-            kotlinx.coroutines.delay(350)
-            kotlinx.coroutines.withTimeoutOrNull(1200L) {
-                turnoJob.join()
-            }
             irSiguientePantalla()
         }
     }

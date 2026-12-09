@@ -438,7 +438,7 @@ object SedeContratoManager {
                                                                     } else null
 
                                                                     if (secNorm != null) {
-                                                                        val esSecManana = secNorm == "Desayuno"
+                                                                        val esSecManana = secNorm == "Desayuno" || secNorm == "Almuerzo"
                                                                         val esSecTarde = secNorm == "Almuerzo" || secNorm == "Merienda"
                                                                         val coincideJornada = (!flagsManana && !flagsTarde) ||
                                                                                 (flagsManana && esSecManana) ||
@@ -459,7 +459,7 @@ object SedeContratoManager {
                                             val rels = todasRelacionesSecciones.filter { it.first == idContrato }
                                             if (rels.isNotEmpty()) {
                                                 for ((_, secNorm) in rels) {
-                                                    val esSecManana = secNorm == "Desayuno"
+                                                    val esSecManana = secNorm == "Desayuno" || secNorm == "Almuerzo"
                                                     val esSecTarde = secNorm == "Almuerzo" || secNorm == "Merienda"
                                                     val coincideJornada = (!flagsManana && !flagsTarde) ||
                                                             (flagsManana && esSecManana) ||

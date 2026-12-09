@@ -28,6 +28,9 @@ class InventarioActivity : AppCompatActivity() {
 
     private val listaProductosAdmin = mutableListOf<ProductoAdmin>()
     private var categoriaFiltroActiva: String? = null
+    private var ultimaCargaMs: Long = 0L
+    @Volatile
+    private var cargandoEnCurso: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,7 +57,9 @@ class InventarioActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        cargarDatosDesdeServidor()
+        if (System.currentTimeMillis() - ultimaCargaMs > 60_000L) {
+            cargarDatosDesdeServidor()
+        }
     }
 
     private fun configurarRecyclerView() {
@@ -189,6 +194,9 @@ class InventarioActivity : AppCompatActivity() {
     }
 
     private fun cargarDatosDesdeServidor() {
+        if (cargandoEnCurso) return
+        cargandoEnCurso = true
+        ultimaCargaMs = System.currentTimeMillis()
         if (listaProductosAdmin.isEmpty()) {
             binding.layoutCargandoInventario.visibility = View.VISIBLE
             binding.rvProductosAdmin.visibility = View.GONE
@@ -196,9 +204,10 @@ class InventarioActivity : AppCompatActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 SessionManager.getToken(this@InventarioActivity)
+                val idSedeActual = SessionManager(this@InventarioActivity).getSedeId().takeIf { it > 0 }
 
                 val ingDef = async { runCatching { RetrofitClient.apiService.obtenerIngredientes() }.getOrNull() }
-                val invDef = async { runCatching { RetrofitClient.apiService.obtenerInventario() }.getOrNull() }
+                val invDef = async { runCatching { RetrofitClient.apiService.obtenerInventario(idSede = idSedeActual) }.getOrNull() }
                 val catDef = async { runCatching { RetrofitClient.apiService.obtenerCategoriasInventario() }.getOrNull() }
                 val uniDef = async { runCatching { RetrofitClient.apiService.obtenerUnidadesMedida() }.getOrNull() }
 

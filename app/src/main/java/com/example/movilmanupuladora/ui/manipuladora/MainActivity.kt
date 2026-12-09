@@ -272,11 +272,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         val secciones = com.example.movilmanupuladora.utils.SedeContratoManager.obtenerSeccionesActivas(this)
-            .ifEmpty { setOf("Desayuno") }
-        (binding.btnSeccionDesayuno.parent as? View)?.visibility = View.GONE
-        binding.btnSeccionDesayuno.visibility = View.GONE
-        binding.btnSeccionAlmuerzo.visibility = View.GONE
-        binding.btnSeccionMerienda.visibility = View.GONE
+            .ifEmpty { setOf("Desayuno", "Almuerzo") }
+        val tieneAsigAlm = com.example.movilmanupuladora.utils.PreparacionSyncManager
+            .obtenerMisAsignaciones(this)
+            .any { it.servicio.equals("Almuerzo", ignoreCase = true) }
+        val tieneAsigMer = com.example.movilmanupuladora.utils.PreparacionSyncManager
+            .obtenerMisAsignaciones(this)
+            .any { it.servicio.equals("Merienda", ignoreCase = true) }
+        val sessionMgr = SessionManager(this)
+        val fechaHoy = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
+        val mostrarDes = secciones.contains("Desayuno") || !sessionMgr.getPlatoDiaServicio(this, fechaHoy, "Desayuno").isNullOrBlank()
+        val mostrarAlm = secciones.contains("Almuerzo") || tieneAsigAlm || !sessionMgr.getPlatoDiaServicio(this, fechaHoy, "Almuerzo").isNullOrBlank()
+        val mostrarMer = secciones.contains("Merienda") || tieneAsigMer || !sessionMgr.getPlatoDiaServicio(this, fechaHoy, "Merienda").isNullOrBlank()
+        (binding.btnSeccionDesayuno.parent as? View)?.visibility = View.VISIBLE
+        binding.btnSeccionDesayuno.visibility = if (mostrarDes) View.VISIBLE else View.GONE
+        binding.btnSeccionAlmuerzo.visibility = if (mostrarAlm) View.VISIBLE else View.GONE
+        binding.btnSeccionMerienda.visibility = if (mostrarMer) View.VISIBLE else View.GONE
 
         val secActual = seccionesNombres.getOrNull(seccionSeleccionada) ?: "Desayuno"
         if (!secciones.contains(secActual)) {
@@ -291,14 +302,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun actualizarEstadoJornadaInicio() {
         val secciones = com.example.movilmanupuladora.utils.SedeContratoManager.obtenerSeccionesActivas(this)
-        val tieneDesayuno = secciones.isEmpty() || secciones.contains("Desayuno")
-        val tieneAlmuerzo = secciones.contains("Almuerzo")
-        val tieneMerienda = secciones.contains("Merienda")
+        val misAsigsEst = com.example.movilmanupuladora.utils.PreparacionSyncManager.obtenerMisAsignaciones(this)
+        val sessionMgr = SessionManager(this)
+        val fechaHoyEst = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
+        val tieneDesayuno = secciones.isEmpty() || secciones.contains("Desayuno") ||
+            !sessionMgr.getPlatoDiaServicio(this, fechaHoyEst, "Desayuno").isNullOrBlank()
+        val tieneAlmuerzo = secciones.contains("Almuerzo") ||
+            misAsigsEst.any { it.servicio.equals("Almuerzo", ignoreCase = true) } ||
+            !sessionMgr.getPlatoDiaServicio(this, fechaHoyEst, "Almuerzo").isNullOrBlank()
+        val tieneMerienda = secciones.contains("Merienda") ||
+            misAsigsEst.any { it.servicio.equals("Merienda", ignoreCase = true) } ||
+            !sessionMgr.getPlatoDiaServicio(this, fechaHoyEst, "Merienda").isNullOrBlank()
 
-        binding.btnSeccionDesayuno.visibility = View.GONE
-        binding.btnSeccionAlmuerzo.visibility = View.GONE
-        binding.btnSeccionMerienda.visibility = View.GONE
-        (binding.btnSeccionDesayuno.parent as? View)?.visibility = View.GONE
+        (binding.btnSeccionDesayuno.parent as? View)?.visibility = View.VISIBLE
+        binding.btnSeccionDesayuno.visibility = if (tieneDesayuno) View.VISIBLE else View.GONE
+        binding.btnSeccionAlmuerzo.visibility = if (tieneAlmuerzo) View.VISIBLE else View.GONE
+        binding.btnSeccionMerienda.visibility = if (tieneMerienda) View.VISIBLE else View.GONE
 
         binding.btnSeccionDesayuno.alpha = 1.0f
         binding.btnSeccionDesayuno.isEnabled = tieneDesayuno
@@ -559,26 +578,26 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // 3. Prioridad automática del día: 1° Desayuno -> 2° Almuerzo -> 3° Merienda
-        // Muestra siempre el primer componente pendiente en ese orden; si todos finalizaron, marca Finalizado.
+        // 3. Mostrar la asignación de la sección seleccionada (respetando la pestaña que eligió la manipuladora)
         val misAsignaciones = com.example.movilmanupuladora.utils.PreparacionSyncManager
             .obtenerMisAsignaciones(this)
-        val siguientePendiente = misAsignaciones.firstOrNull { !esEstadoFinalizado(it.estado) }
-        val todasFinalizadas = misAsignaciones.isNotEmpty() && siguientePendiente == null
-        asignacionActivaAuto = siguientePendiente
+        val nombreSeccionActual = seccionesNombres.getOrNull(seccionSeleccionada) ?: "Desayuno"
+        val asigSeccionActual = misAsignaciones.firstOrNull {
+            it.servicio.equals(nombreSeccionActual, ignoreCase = true) && !esEstadoFinalizado(it.estado)
+        } ?: misAsignaciones.lastOrNull {
+            it.servicio.equals(nombreSeccionActual, ignoreCase = true)
+        }
+        val siguientePendiente = asigSeccionActual ?: misAsignaciones.firstOrNull { !esEstadoFinalizado(it.estado) }
+        val todasFinalizadas = misAsignaciones.isNotEmpty() && misAsignaciones.all { esEstadoFinalizado(it.estado) }
+        asignacionActivaAuto = asigSeccionActual ?: siguientePendiente
 
-        val itemReferencia = siguientePendiente ?: misAsignaciones.lastOrNull()
-        if (itemReferencia != null) {
+        val itemReferencia = asigSeccionActual
+        if (itemReferencia == null && misAsignaciones.isNotEmpty() &&
+            platoDes.isNullOrBlank() && platoAlm.isNullOrBlank() && platoMer.isNullOrBlank()) {
+            val fallbackAsig = misAsignaciones.firstOrNull { !esEstadoFinalizado(it.estado) } ?: misAsignaciones.last()
             seccionSeleccionada = when {
-                itemReferencia.servicio.equals("Almuerzo", ignoreCase = true) -> 1
-                itemReferencia.servicio.equals("Merienda", ignoreCase = true) -> 2
-                else -> 0
-            }
-        } else {
-            seccionSeleccionada = when {
-                !platoDes.isNullOrBlank() -> 0
-                !platoAlm.isNullOrBlank() -> 1
-                !platoMer.isNullOrBlank() -> 2
+                fallbackAsig.servicio.equals("Almuerzo", ignoreCase = true) -> 1
+                fallbackAsig.servicio.equals("Merienda", ignoreCase = true) -> 2
                 else -> 0
             }
         }

@@ -84,10 +84,7 @@ object ManipuladorasManager {
         val s1 = limpiarNombreSede(nombreSede1)
         val s2 = limpiarNombreSede(nombreSede2)
         if (s1.isNotBlank() && s2.isNotBlank()) {
-            if (s1 == s2 || s1.contains(s2) || s2.contains(s1)) return true
-            val tokens1 = s1.split(" ").filter { it.length >= 4 }
-            val tokens2 = s2.split(" ").filter { it.length >= 4 }
-            if (tokens1.any { t1 -> tokens2.any { t2 -> t1 == t2 } }) return true
+            if (s1 == s2) return true
         }
         return false
     }
@@ -310,7 +307,7 @@ object ManipuladorasManager {
                     }
 
                     val nuevas = if (conocidas == null) {
-                        manipEquipo
+                        emptyList()
                     } else {
                         manipEquipo.filter {
                             it.idUsuario != null && !conocidas.contains(it.idUsuario.toString())

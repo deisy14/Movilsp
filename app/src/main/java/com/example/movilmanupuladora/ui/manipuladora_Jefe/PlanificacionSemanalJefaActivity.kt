@@ -96,7 +96,8 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
             val esAlmuerzoKeywords = listOf(
                 "pollo", "carne", "res", "cerdo", "hígado", "higado", "pescado", "atún", "atun",
                 "lenteja", "frijol", "fríjol", "garbanzo", "sancocho", "sopa", "pasta", "espagueti",
-                "ensalada", "guisad", "sudado", "albóndiga", "albondiga", "almuerzo"
+                "ensalada", "guisad", "sudado", "albóndiga", "albondiga", "almuerzo",
+                "jugo", "agua de panela", "colada", "refresco", "avena", "arroz blanco", "arroz con"
             )
 
             platosDesayuno = MenuPaeCatalog.menus
@@ -2454,8 +2455,8 @@ class PlanificacionSemanalJefaActivity : AppCompatActivity() {
                                 val esMer = listOf("jugo", "avena", "agua de panela", "banano", "fruta", "papaya", "mango", "yogurt", "merienda", "refrigerio")
                                     .any { nomLow.contains(it) } && !esAlm
 
-                                val esDes = listOf("desayuno", "huevo", "arepa", "chocolate", "calentado", "hojaldra", "pan", "galleta", "queso", "caldo", "changua", "café", "leche", "torta")
-                                    .any { nomLow.contains(it) } && !esAlm
+                                val esDes = listOf("desayuno", "huevo", "arepa", "chocolate", "calentado", "hojaldra", "pan", "galleta", "queso", "caldo", "changua", "café", "torta")
+                                    .any { nomLow.contains(it) } && !esAlm && !esMer
 
                                 when {
                                     esAlm -> tempAlm.add(plato)

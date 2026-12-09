@@ -6,6 +6,8 @@ import com.example.movilmanupuladora.SiraeApp
 import com.example.movilmanupuladora.utils.SessionManager
 import java.util.concurrent.TimeUnit
 import com.google.gson.GsonBuilder
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -116,10 +118,17 @@ object RetrofitClient {
     /**
      * Cliente HTTP con tiempos de espera holgados para soportar arranque en frío de Render y autenticación.
      */
+    private val dispatcher = Dispatcher().apply {
+        maxRequests = 32
+        maxRequestsPerHost = 16
+    }
+
     private val client = OkHttpClient.Builder()
-        .connectTimeout(120, TimeUnit.SECONDS)
-        .readTimeout(120, TimeUnit.SECONDS)
-        .writeTimeout(120, TimeUnit.SECONDS)
+        .dispatcher(dispatcher)
+        .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(45, TimeUnit.SECONDS)
         .addInterceptor(logging)
         .addInterceptor(authInterceptor)
         .build()

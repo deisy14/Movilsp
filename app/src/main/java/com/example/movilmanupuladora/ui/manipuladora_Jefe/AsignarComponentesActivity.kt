@@ -660,27 +660,38 @@ class AsignarComponentesActivity : AppCompatActivity() {
         editor.apply()
         jEditor.apply()
 
-        // Sincronizar en PreparacionSyncManager en segundo plano sin bloquear la pantalla
         val appCtx = applicationContext
         val idPlatoActual = sessionManager.getPlatoDiaServicioId(this, fechaSeleccionada, servicioActual)
         val jornadaNombre = servicioActual
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
-            try {
-                PreparacionSyncManager.guardarPlatoYAsignacionesCompleto(
-                    context = appCtx,
-                    nombreMenu = platoNombre,
-                    idPlato = idPlatoActual,
-                    jornada = jornadaNombre,
-                    asignaciones = asignacionesList
-                )
-            } catch (_: Exception) { }
+        lifecycleScope.launch {
+            val exitoSync = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    PreparacionSyncManager.guardarPlatoYAsignacionesCompleto(
+                        context = appCtx,
+                        nombreMenu = platoNombre,
+                        idPlato = idPlatoActual,
+                        jornada = jornadaNombre,
+                        asignaciones = asignacionesList
+                    )
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            guardandoAsignacion = false
+            binding.btnGuardarAsignacion.isEnabled = true
+            binding.btnGuardarAsignacion.alpha = 1f
+            binding.btnGuardarAsignacion.text = "Guardar asignación"
+            binding.progressGuardando.visibility = View.GONE
+            if (exitoSync) {
+                mostrarAlertaExito("Asignación de $servicioActual guardada correctamente")
+            } else {
+                android.widget.Toast.makeText(
+                    this@AsignarComponentesActivity,
+                    "Guardado local, pero no se pudo sincronizar con el servidor. Revisa tu conexión e intenta de nuevo.",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
         }
-        guardandoAsignacion = false
-        binding.btnGuardarAsignacion.isEnabled = true
-        binding.btnGuardarAsignacion.alpha = 1f
-        binding.btnGuardarAsignacion.text = "Guardar asignación"
-        binding.progressGuardando.visibility = View.GONE
-        mostrarAlertaExito("Asignación de $servicioActual guardada correctamente")
     }
 
     private fun mostrarAlertaExito(mensaje: String) {

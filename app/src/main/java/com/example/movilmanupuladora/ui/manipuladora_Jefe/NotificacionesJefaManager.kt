@@ -34,8 +34,9 @@ object NotificacionesJefaManager {
      */
     fun obtenerClavesSede(context: Context): Pair<String, String> {
         val session = SessionManager(context)
+        val userId = session.getUserId().takeIf { it > 0 } ?: 0
         val idSede = session.getSedeId().takeIf { it > 0 }
-        val idKey = if (idSede != null) "sede_$idSede" else ""
+        val idKey = if (idSede != null) "u${userId}_sede_$idSede" else ""
 
         val nombre = session.getSedeNombre()?.trim()?.lowercase().orEmpty()
         val limpia = nombre
@@ -47,7 +48,7 @@ object NotificacionesJefaManager {
             .replace("-", " ")
             .trim()
             .replace("\\s+".toRegex(), "_")
-        val nameKey = "sede_${limpia.ifBlank { "general" }}"
+        val nameKey = "u${userId}_sede_${limpia.ifBlank { "general" }}"
         return Pair(idKey, nameKey)
     }
 
@@ -321,8 +322,11 @@ object NotificacionesJefaManager {
                     val type = object : TypeToken<List<com.example.movilmanupuladora.data.model.EntregaItem>>() {}.type
                     if (arr != null) gson.fromJson(arr, type) ?: emptyList() else emptyList()
                 } else emptyList()
-                if (entregas.isNotEmpty()) {
-                    val agrupadas = entregas.groupBy {
+                val entregasFiltradas = if (idSede != null) {
+                    entregas.filter { it.idSede == null || it.idSede <= 0 || it.idSede == idSede }
+                } else entregas
+                if (entregasFiltradas.isNotEmpty()) {
+                    val agrupadas = entregasFiltradas.groupBy {
                         it.documentoEntrega?.trim()?.takeIf { doc -> doc.isNotBlank() }
                             ?: "#REM-${it.idEntrega ?: 0}"
                     }

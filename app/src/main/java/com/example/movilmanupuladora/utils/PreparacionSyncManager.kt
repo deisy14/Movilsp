@@ -14,6 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -142,8 +144,9 @@ object PreparacionSyncManager {
     private val menusRecienGuardados = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val menusGuardandoEnCurso = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
-    private const val TTL_TURNOS_MS = 120_000L
-    private const val TTL_MENUS_MS = 120_000L
+    private const val TTL_TURNOS_MS = 25_000L
+    private const val TTL_MENUS_MS = 60_000L
+    private val syncMutex = Mutex()
     private const val TTL_PLATOS_MS = 300_000L
     private const val TTL_RECIEN_GUARDADO_MS = 120_000L
     private const val PREFS_PENDIENTES_MENUS = "MENUS_PENDIENTES_SYNC"
@@ -221,38 +224,39 @@ object PreparacionSyncManager {
     }
 
     suspend fun sincronizarDesdeBackend(context: Context, forzar: Boolean = false): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val sm = SessionManager(context)
-            val scopeActual = "${sm.getUserId()}_${claveScopeSede(context)}"
-            val ahora = System.currentTimeMillis()
-            if (!forzar && scopeActual == ultimoScopeSync && (ahora - ultimaSyncBackendMs) < TTL_TURNOS_MS) {
-                return@withContext true
-            }
-            ultimoScopeSync = scopeActual
-            SessionManager.getToken(context)
-            val idSedeSinc = SedeContratoManager.resolverIdSedeEfectivo(sm).takeIf { it > 0 }
-            val resp = coroutineScope {
-                val turnosDef = async { RetrofitClient.apiService.obtenerTurnos() }
-                val manipDef = async {
-                    runCatching {
-                        ManipuladorasManager.cargarDesdeBackend(
-                            context = context,
-                            idSedeJefa = idSedeSinc,
-                            sedeNombreJefa = sm.getSedeNombre()
-                        )
-                    }
+        syncMutex.withLock {
+            try {
+                val sm = SessionManager(context)
+                val scopeActual = "${sm.getUserId()}_${claveScopeSede(context)}"
+                val ahora = System.currentTimeMillis()
+                if (!forzar && scopeActual == ultimoScopeSync && (ahora - ultimaSyncBackendMs) < TTL_TURNOS_MS) {
+                    return@withLock true
                 }
-                val menusFechaDef = async { runCatching { sincronizarMenusPorFechaDesdeBackend(context, forzar = forzar) } }
-                val r = turnosDef.await()
-                manipDef.await()
-                menusFechaDef.await()
-                r
-            }
-            ultimaSyncBackendMs = System.currentTimeMillis()
-            if (!resp.isSuccessful || resp.body().isNullOrEmpty()) {
-                Log.d(TAG, "No se obtuvieron turnos o respuesta vacía: ${resp.code()}")
-                return@withContext false
-            }
+                ultimoScopeSync = scopeActual
+                SessionManager.getToken(context)
+                val idSedeSinc = SedeContratoManager.resolverIdSedeEfectivo(sm).takeIf { it > 0 }
+                val resp = coroutineScope {
+                    val turnosDef = async { RetrofitClient.apiService.obtenerTurnos() }
+                    val manipDef = async {
+                        runCatching {
+                            ManipuladorasManager.cargarDesdeBackend(
+                                context = context,
+                                idSedeJefa = idSedeSinc,
+                                sedeNombreJefa = sm.getSedeNombre()
+                            )
+                        }
+                    }
+                    val menusFechaDef = async { runCatching { sincronizarMenusPorFechaDesdeBackend(context, forzar = forzar) } }
+                    val r = turnosDef.await()
+                    manipDef.await()
+                    menusFechaDef.await()
+                    r
+                }
+                ultimaSyncBackendMs = System.currentTimeMillis()
+                if (!resp.isSuccessful || resp.body().isNullOrEmpty()) {
+                    Log.d(TAG, "No se obtuvieron turnos o respuesta vacía: ${resp.code()}")
+                    return@withLock false
+                }
 
             val turnos = resp.body()!!
             val sessionMgr = SessionManager(context)
@@ -706,26 +710,7 @@ object PreparacionSyncManager {
                             if (coincide) idsUsuariosSede.add(mid) else if (otra) idsUsuariosOtraSede.add(mid)
                         }
 
-                        val uRes = runCatching { RetrofitClient.apiService.obtenerUsuarios() }.getOrNull()
-                        if (uRes != null && uRes.isSuccessful && uRes.body() != null) {
-                            for (u in uRes.body()!!) {
-                                val uid = u.idUsuario?.takeIf { it > 0 } ?: continue
-                                val uRolNom = u.nombreRol?.lowercase().orEmpty()
-                                if (uRolNom.contains("admin")) continue
-                                val uSedeNom = u.sedeNombre?.trim()?.lowercase().orEmpty()
-                                val coincide = (idSedeActual > 0 && u.idSede == idSedeActual) ||
-                                    (sedeNomNorm.isNotBlank() && uSedeNom.isNotBlank() &&
-                                        (uSedeNom == sedeNomNorm || uSedeNom.contains(sedeNomNorm) || sedeNomNorm.contains(uSedeNom)))
-                                val otra = (idSedeActual > 0 && u.idSede != null && u.idSede > 0 && u.idSede != idSedeActual) ||
-                                    (sedeNomNorm.isNotBlank() && uSedeNom.isNotBlank() && !coincide)
-                                if (coincide) {
-                                    idsUsuariosSede.add(uid)
-                                    idsUsuariosOtraSede.remove(uid)
-                                } else if (otra && uid !in idsUsuariosSede) {
-                                    idsUsuariosOtraSede.add(uid)
-                                }
-                            }
-                        }
+                        if (userIdActual > 0) idsUsuariosSede.add(userIdActual)
                     }
 
                     val registrosHoy = resAsist.body()!!.filter { reg ->
@@ -770,10 +755,11 @@ object PreparacionSyncManager {
             jefaEditor.apply()
             turnoEditor.apply()
 
-            return@withContext platoEncontrado
+            return@withLock platoEncontrado
         } catch (e: Exception) {
             Log.e(TAG, "Error sincronizando preparaciones: ${e.message}")
-            return@withContext false
+            return@withLock false
+        }
         }
     }
 
@@ -1461,7 +1447,11 @@ object PreparacionSyncManager {
                                 mSecRaw > 0 -> mSecRaw
                                 Regex("\\[SEC:(\\d+)\\]").find(mInfo)?.groupValues?.getOrNull(1)?.toIntOrNull() != null ->
                                     Regex("\\[SEC:(\\d+)\\]").find(mInfo)!!.groupValues[1].toInt()
-                                mJorRaw == 3 -> 1
+                                mJorRaw == 3 -> when {
+                        mInfo.contains("almuerzo", ignoreCase = true) -> 2
+                        mInfo.contains("merienda", ignoreCase = true) -> 3
+                        else -> 1
+                    }
                                 mJorRaw == 5 -> if (mInfo.contains("merienda", ignoreCase = true)) 3 else 2
                                 else -> mJorRaw
                             }
@@ -1557,7 +1547,11 @@ object PreparacionSyncManager {
                     mSecRaw > 0 -> mSecRaw
                     Regex("\\[SEC:(\\d+)\\]").find(mInfo)?.groupValues?.getOrNull(1)?.toIntOrNull() != null ->
                         Regex("\\[SEC:(\\d+)\\]").find(mInfo)!!.groupValues[1].toInt()
-                    mJorRaw == 3 -> 1
+                    mJorRaw == 3 -> when {
+                        mInfo.contains("almuerzo", ignoreCase = true) -> 2
+                        mInfo.contains("merienda", ignoreCase = true) -> 3
+                        else -> 1
+                    }
                     mJorRaw == 5 -> if (mInfo.contains("merienda", ignoreCase = true)) 3 else 2
                     else -> mJorRaw
                 }
@@ -2176,7 +2170,7 @@ object PreparacionSyncManager {
                     obj.get("informacion_nutricional").asString.trim()
                 } else ""
 
-                if (mSede != idSede && !mInfo.contains("[SEDE:$idSede]")) continue
+                if ((mSede > 0 && mSede != idSede) || (mInfo.contains("[SEDE:") && !mInfo.contains("[SEDE:$idSede]"))) continue
 
                 val mSecRaw = when {
                     obj.has("id_seccion") && obj.get("id_seccion").isJsonPrimitive -> try { obj.get("id_seccion").asInt } catch (_: Exception) { 0 }
@@ -2198,7 +2192,11 @@ object PreparacionSyncManager {
                     mSecRaw > 0 -> mSecRaw
                     Regex("\\[SEC:(\\d+)\\]").find(mInfo)?.groupValues?.getOrNull(1)?.toIntOrNull() != null ->
                         Regex("\\[SEC:(\\d+)\\]").find(mInfo)!!.groupValues[1].toInt()
-                    mJorRaw == 3 -> 1
+                    mJorRaw == 3 -> when {
+                        mInfo.contains("almuerzo", ignoreCase = true) -> 2
+                        mInfo.contains("merienda", ignoreCase = true) -> 3
+                        else -> 1
+                    }
                     mJorRaw == 5 -> if (mInfo.contains("merienda", ignoreCase = true)) 3 else 2
                     else -> mJorRaw
                 }
