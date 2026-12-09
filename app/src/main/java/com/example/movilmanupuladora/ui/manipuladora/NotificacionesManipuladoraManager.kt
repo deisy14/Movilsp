@@ -216,6 +216,9 @@ object NotificacionesManipuladoraManager {
             txt.contains("recepción") ||
             txt.contains("remision") ||
             txt.contains("remisión") ||
+            txt.contains("bodega central") ||
+            txt.contains("factura") ||
+            txt.contains("stock bajo") ||
             txt.contains("firmar") ||
             txt.contains("firma")
     }

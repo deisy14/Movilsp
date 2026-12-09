@@ -237,6 +237,13 @@ object NotificacionesJefaManager {
                     val tit = nb.titulo?.trim().orEmpty()
                     val msg = nb.mensaje?.trim().orEmpty()
                     if (tit.isBlank() && msg.isBlank()) continue
+                    val txtLower = "$tit $msg".lowercase()
+                    if (txtLower.contains("bodega central") ||
+                        txtLower.contains("factura registrada") ||
+                        txtLower.contains("despacho en camino")
+                    ) {
+                        continue
+                    }
 
                     val fechaFormateada = formatearFechaBackend(nb.fecha)
                     val tsBackend = parsearTimestampBackend(nb.fecha) ?: (System.currentTimeMillis() - 86400000L)

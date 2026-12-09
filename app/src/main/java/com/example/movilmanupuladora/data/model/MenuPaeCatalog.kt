@@ -622,10 +622,49 @@ object MenuPaeCatalog {
         }
 
         if (nombre.contains(",")) {
-            return nombre.split(",").map { it.trim() }.filter { it.isNotBlank() }
+            return nombre.split(",").map { it.trim().replaceFirstChar { c -> c.uppercase() } }.filter { it.isNotBlank() }
         }
 
-        return listOf(nombre, "Acompañamiento PAE", "Bebida")
+        return separarComponentesInteligente(nombre)
+    }
+
+    private fun separarComponentesInteligente(nombreRaw: String): List<String> {
+        var texto = nombreRaw.trim()
+            .replace(Regex("(?i)^(?:men[uú]|desayuno|almuerzo|merienda|refrigerio|plato)(?:\\s+[a-záéíóúñ]+){0,2}\\s+de\\s+"), "")
+            .trim()
+        if (texto.isBlank()) texto = nombreRaw.trim()
+
+        // Proteger expresiones culinarias compuestas con "con" para no partirlas por la mitad
+        val frasesCompuestas = listOf(
+            "arroz con pollo", "arroz con leche", "arroz con huevo", "arroz con carne",
+            "arroz con verduras", "arroz con fideos", "carne con verduras", "pollo con verduras",
+            "huevos con salchicha", "huevos con tomate", "agua con panela", "pan con queso",
+            "arepa con queso", "chocolate con leche", "avena con leche", "avena en leche"
+        )
+        var protegido = texto
+        val marcadores = mutableMapOf<String, String>()
+        frasesCompuestas.forEachIndexed { idx, frase ->
+            val regex = Regex("(?i)\\b${Regex.escape(frase)}\\b")
+            protegido = regex.replace(protegido) { m ->
+                val token = "__COMP_${idx}__"
+                marcadores[token] = m.value
+                token
+            }
+        }
+
+        val partes = protegido
+            .split(Regex("(?i)\\s*(?:,|\\+|;|\\bacompañad[oa]\\s+de\\b|\\bjunto\\s+con\\b|\\bcon\\b|\\by\\b|\\be\\b)\\s*"))
+            .map { parte ->
+                var restaurada = parte.trim()
+                for ((token, orig) in marcadores) {
+                    restaurada = restaurada.replace(token, orig)
+                }
+                restaurada.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+            }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase() }
+
+        return if (partes.isNotEmpty()) partes else listOf(nombreRaw.trim())
     }
 
     /**

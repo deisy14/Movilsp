@@ -289,9 +289,14 @@ class MainActivity : AppCompatActivity() {
         binding.btnSeccionAlmuerzo.visibility = if (mostrarAlm) View.VISIBLE else View.GONE
         binding.btnSeccionMerienda.visibility = if (mostrarMer) View.VISIBLE else View.GONE
 
+        val seccionesVisibles = buildSet {
+            if (mostrarDes) add("Desayuno")
+            if (mostrarAlm) add("Almuerzo")
+            if (mostrarMer) add("Merienda")
+        }.ifEmpty { secciones }
         val secActual = seccionesNombres.getOrNull(seccionSeleccionada) ?: "Desayuno"
-        if (!secciones.contains(secActual)) {
-            val nuevaIdx = when (secciones.first()) {
+        if (!seccionesVisibles.contains(secActual)) {
+            val nuevaIdx = when (seccionesVisibles.first()) {
                 "Almuerzo" -> 1
                 "Merienda" -> 2
                 else -> 0
