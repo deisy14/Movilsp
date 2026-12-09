@@ -457,6 +457,30 @@
             <!-- ═══════════════════════════════════════════════════════════════
                  5. TARJETA PRINCIPAL: TU COMPONENTE A PREPARAR
             ═══════════════════════════════════════════════════════════════ -->
+            <LinearLayout
+                android:id="@+id/layoutSinComponenteAnimado"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingVertical="24dp"
+                android:visibility="gone">
+
+                <com.example.movilmanupuladora.ui.manipuladora.PailaSazonandoView
+                    android:layout_width="124dp"
+                    android:layout_height="110dp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="¡Sin componente asignado!"
+                    android:textColor="#1E293B"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardComponentePrincipal"
                 android:layout_width="match_parent"

@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -745,14 +746,37 @@ class AsistenciaJefaActivity : AppCompatActivity() {
                 // 3. Persistir por grado individual en /api/asistencia-diaria/ para que el supervisor y planillas lo consuman
                 sessionManager.fetchAuthToken()
                 val userId = sessionManager.getUserId().takeIf { it > 0 } ?: 19
-                val tieneDesglosePorGrado = detalleEfectivo.values.any { it > 0 } || idAsistenciaPorGradoId.isNotEmpty()
+                val hayAlgunEstudiante = detalleEfectivo.values.any { it > 0 }
+                val idP = if (jornadaActual == "MANANA") idAsistenciaPrimariaManana else idAsistenciaPrimariaTarde
+                val idS = if (jornadaActual == "MANANA") idAsistenciaSecundariaManana else idAsistenciaSecundariaTarde
 
-                if (tieneDesglosePorGrado) {
+                if (!hayAlgunEstudiante) {
+                    // Si TODOS los grados están en 0, eliminar de la BD todos los registros de asistencia de ese día/usuario
+                    // para que quede como que ese día nadie asistió (igual que cuando se quita un menú).
+                    val idsAEliminar = idAsistenciaPorGradoId.values.toMutableSet()
+                    idP?.let { idsAEliminar.add(it) }
+                    idS?.let { idsAEliminar.add(it) }
+
+                    for (idExist in idsAEliminar) {
+                        try {
+                            asistenciaRepository.eliminarAsistencia(idExist)
+                        } catch (_: Exception) {}
+                    }
+                    idAsistenciaPorGradoId.clear()
+                    if (jornadaActual == "MANANA") {
+                        idAsistenciaPrimariaManana = null
+                        idAsistenciaSecundariaManana = null
+                    } else {
+                        idAsistenciaPrimariaTarde = null
+                        idAsistenciaSecundariaTarde = null
+                    }
+                } else {
+                    // Si por lo menos un grado tiene > 0, registrar la asistencia de todos los grados (incluyendo los que tengan 0)
                     val pendientes = (CLAVES_PRIMARIA + CLAVES_SECUNDARIA).mapNotNull { clave ->
                         val idGrado = mapaGradoKeyAId[clave] ?: return@mapNotNull null
                         val cant = detalleEfectivo[clave] ?: 0
                         val idExist = idAsistenciaPorGradoId[idGrado]
-                        if (cant > 0 || idExist != null) Triple(clave, idGrado, cant to idExist) else null
+                        Triple(clave, idGrado, cant to idExist)
                     }
 
                     // Ejecutar en lotes paralelos de 6 (máximo 2 rondas para los 12 grados)
@@ -768,64 +792,24 @@ class AsistenciaJefaActivity : AppCompatActivity() {
                                         ninosPresentes = cant,
                                         idUsuario = userId
                                     )
-                                    Triple(clave, idGrado, resG)
+                                    if (resG.isSuccessful && resG.body() != null) {
+                                        resG.body()!!.obtenerIdReal()?.let { idAsistenciaPorGradoId[idGrado] = it }
+                                        Triple(clave, idGrado, true)
+                                    } else {
+                                        val err = try { resG.errorBody()?.string() } catch (_: Exception) { null }
+                                        errorServidor = "HTTP ${resG.code()}: ${err ?: "Error guardando grado $clave"}"
+                                        Log.e("AsistenciaJefa", "Error grado $clave: $errorServidor")
+                                        Triple(clave, idGrado, false)
+                                    }
                                 }
                             }.awaitAll()
                         }
 
-                        for ((clave, idGrado, resG) in resultados) {
-                            if (resG.isSuccessful && resG.body() != null) {
-                                resG.body()!!.obtenerIdReal()?.let { idAsistenciaPorGradoId[idGrado] = it }
-                            } else if (!resG.isSuccessful) {
-                                val err = try { resG.errorBody()?.string() } catch (_: Exception) { null }
-                                errorServidor = "HTTP ${resG.code()}: ${err ?: "Error guardando grado $clave"}"
-                                android.util.Log.e("AsistenciaJefa", "Error grado $clave: $errorServidor")
+                        for ((_, _, ok) in resultados) {
+                            if (!ok) {
+                                // Error registrado
                             }
                         }
-                    }
-                } else {
-                    val idP = if (jornadaActual == "MANANA") idAsistenciaPrimariaManana else idAsistenciaPrimariaTarde
-                    val idS = if (jornadaActual == "MANANA") idAsistenciaSecundariaManana else idAsistenciaSecundariaTarde
-
-                    val (resP, resS) = coroutineScope {
-                        val deferredP = async {
-                            asistenciaRepository.guardarAsistenciaLimpia(
-                                idExistente = idP,
-                                idGrado = idGradoPrimaria,
-                                fecha = fechaHoy,
-                                ninosPresentes = primariaManana + primariaTarde,
-                                idUsuario = userId
-                            )
-                        }
-                        val deferredS = async {
-                            asistenciaRepository.guardarAsistenciaLimpia(
-                                idExistente = idS,
-                                idGrado = idGradoSecundaria,
-                                fecha = fechaHoy,
-                                ninosPresentes = secundariaManana + secundariaTarde,
-                                idUsuario = userId
-                            )
-                        }
-                        deferredP.await() to deferredS.await()
-                    }
-                    if (resP.isSuccessful && resP.body() != null) {
-                        val nuevoId = resP.body()!!.obtenerIdReal()
-                        if (jornadaActual == "MANANA") idAsistenciaPrimariaManana = nuevoId
-                        else idAsistenciaPrimariaTarde = nuevoId
-                    } else if (!resP.isSuccessful) {
-                        val err = try { resP.errorBody()?.string() } catch (_: Exception) { null }
-                        errorServidor = "HTTP ${resP.code()}: ${err ?: "Error guardando Primaria"}"
-                        android.util.Log.e("AsistenciaJefa", "Error Primaria: $errorServidor")
-                    }
-
-                    if (resS.isSuccessful && resS.body() != null) {
-                        val nuevoId = resS.body()!!.obtenerIdReal()
-                        if (jornadaActual == "MANANA") idAsistenciaSecundariaManana = nuevoId
-                        else idAsistenciaSecundariaTarde = nuevoId
-                    } else if (!resS.isSuccessful) {
-                        val err = try { resS.errorBody()?.string() } catch (_: Exception) { null }
-                        errorServidor = "HTTP ${resS.code()}: ${err ?: "Error guardando Secundaria"}"
-                        android.util.Log.e("AsistenciaJefa", "Error Secundaria: $errorServidor")
                     }
                 }
 

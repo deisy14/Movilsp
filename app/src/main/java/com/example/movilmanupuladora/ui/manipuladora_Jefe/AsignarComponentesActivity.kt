@@ -418,11 +418,29 @@ class AsignarComponentesActivity : AppCompatActivity() {
             }
 
             val cocineraAsignada = mapaServicio[comp]
+            val estadoComp = if (cocineraAsignada != null) {
+                PreparacionEstadoManager.obtenerEstado(this, cocineraAsignada.nombre, comp, cocineraAsignada.correo)
+            } else ""
+            val componenteFinalizado = estadoComp.contains("final", true) || estadoComp.contains("complet", true)
+
             if (cocineraAsignada != null) {
                 asignadosCount++
-                txtCocinera.text = "${cocineraAsignada.nombre} ▾"
-                txtCocinera.setTextColor(Color.parseColor("#1E293B"))
+                if (componenteFinalizado) {
+                    txtCocinera.text = "✓ Finalizado"
+                    txtCocinera.setTextColor(Color.parseColor("#15803D"))
+                    val density = resources.displayMetrics.density
+                    btnSelector.background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 10f * density
+                        setColor(Color.parseColor("#DCFCE7"))
+                        setStroke((1f * density).toInt().coerceAtLeast(1), Color.parseColor("#86EFAC"))
+                    }
+                } else {
+                    btnSelector.setBackgroundResource(R.drawable.bg_selector_cocinera)
+                    txtCocinera.text = "${cocineraAsignada.nombre} ▾"
+                    txtCocinera.setTextColor(Color.parseColor("#1E293B"))
+                }
             } else {
+                btnSelector.setBackgroundResource(R.drawable.bg_selector_cocinera)
                 txtCocinera.text = "Asignar ▾"
                 txtCocinera.setTextColor(Color.parseColor("#64748B"))
             }
@@ -434,10 +452,6 @@ class AsignarComponentesActivity : AppCompatActivity() {
                 card?.setCardBackgroundColor(Color.parseColor("#ECFDF5"))
                 card?.strokeColor = Color.parseColor("#86EFAC")
                 card?.strokeWidth = (1.5f * resources.displayMetrics.density).toInt()
-                val miNombre = sessionManager.getUserName().orEmpty()
-                val miCorreo = sessionManager.getUserEmail().orEmpty()
-                val estActual = PreparacionEstadoManager.obtenerEstado(this, miNombre, comp, miCorreo)
-                val yaFin = estActual.contains("final", true) || estActual.contains("complet", true)
                 val platoActual = binding.txtNombrePlato.text?.toString().orEmpty()
                 itemView.setOnClickListener {
                     MiPreparacionBottomSheetHelper.mostrar(
@@ -446,14 +460,22 @@ class AsignarComponentesActivity : AppCompatActivity() {
                         fechaClave = fechaSeleccionada,
                         platoNombre = platoActual,
                         componente = comp,
-                        yaFinalizado = yaFin,
+                        yaFinalizado = componenteFinalizado,
                         onFinalizado = { actualizarVistaServicio() }
                     )
                 }
             }
 
             btnSelector.setOnClickListener {
-                mostrarDialogoSeleccionarCocinera(comp, cocineraAsignada)
+                if (componenteFinalizado && cocineraAsignada != null) {
+                    Toast.makeText(
+                        this,
+                        "Componente finalizado por ${cocineraAsignada.nombre}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    mostrarDialogoSeleccionarCocinera(comp, cocineraAsignada)
+                }
             }
 
             binding.layoutListaComponentes.addView(itemView)

@@ -615,6 +615,17 @@ class MainActivity : AppCompatActivity() {
         val compVisible = itemReferencia?.componente?.takeIf { it.isNotBlank() }
             ?: sessionMgr.getComponenteAsignado(this, nombreSeccion)?.takeIf { it.isNotBlank() }
 
+        if (compVisible.isNullOrBlank()) {
+            // Sin componente asignado (o sin menú aún): mostrar animación de paila sin tarjeta de plato
+            binding.layoutSinComponenteAnimado.visibility = View.VISIBLE
+            binding.layoutMenuHoyHeader.visibility = View.GONE
+            binding.cardComponentePrincipal.visibility = View.GONE
+        } else {
+            binding.layoutSinComponenteAnimado.visibility = View.GONE
+            binding.layoutMenuHoyHeader.visibility = View.VISIBLE
+            binding.cardComponentePrincipal.visibility = View.VISIBLE
+        }
+
         if (platoActivo.isNullOrBlank()) {
             // Caso 1: La jefa aún no ha seleccionado nada del menú
             binding.tvComponenteAsignado.text = "Aún no hay ningún componente asignado"

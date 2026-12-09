@@ -505,10 +505,14 @@ object SedeContratoManager {
                         }
                     }
 
-                    // C) Enriquecer/obtener secciones del contrato desde contratos-secciones-menu si aún no las trajo la distribución
+                    // C) Enriquecer/obtener secciones del contrato desde contratos-secciones-menu solo si aún no las trajo la distribución
+                    // y respetando las jornadas habilitadas de la sede (nunca agregar un 3er menú no autorizado para esta sede)
                     if (aplicaASede && seccionesEsteContrato.isEmpty()) {
                         val rels = todasRelacionesSecciones.filter { it.first == idContrato }
+                        val tieneMananaSede = jornadasEncontradas.contains("Mañana")
+                        val tieneTardeSede = jornadasEncontradas.contains("Tarde")
                         for ((_, secNorm) in rels) {
+                            if (secNorm == "Merienda" && tieneMananaSede && !tieneTardeSede) continue
                             seccionesEsteContrato.add(secNorm)
                         }
                     }

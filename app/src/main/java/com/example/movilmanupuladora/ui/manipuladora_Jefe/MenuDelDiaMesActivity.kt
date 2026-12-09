@@ -219,26 +219,24 @@ class MenuDelDiaMesActivity : AppCompatActivity() {
             generarGridMes()
         }
 
-        // Programar o cambiar plato para la jornada seleccionada
-        binding.btnProgramarDesayuno.setOnClickListener { mostrarDialogoSeleccionarPlato("Desayuno") }
-        binding.cardDetalleDesayuno.setOnClickListener { mostrarDialogoSeleccionarPlato("Desayuno") }
-        binding.btnVerDetalleDesayuno.setOnClickListener { platoActualDesayuno?.let { mostrarModalDetalle(it) } }
+        // Clic en Desayuno/Almuerzo/Merienda abre la información del menú (Imagen 1)
+        binding.cardDetalleDesayuno.setOnClickListener {
+            platoActualDesayuno?.let { mostrarModalMenuHistorial(it) }
+                ?: Toast.makeText(this, "No hay menú registrado para Desayuno en esta fecha", Toast.LENGTH_SHORT).show()
+        }
+        binding.cardDetalleAlmuerzo.setOnClickListener {
+            platoActualAlmuerzo?.let { mostrarModalMenuHistorial(it) }
+                ?: Toast.makeText(this, "No hay menú registrado para Almuerzo en esta fecha", Toast.LENGTH_SHORT).show()
+        }
+        binding.cardDetalleMerienda.setOnClickListener {
+            platoActualMerienda?.let { mostrarModalMenuHistorial(it) }
+                ?: Toast.makeText(this, "No hay menú registrado para Merienda en esta fecha", Toast.LENGTH_SHORT).show()
+        }
 
-        binding.btnProgramarAlmuerzo.setOnClickListener { mostrarDialogoSeleccionarPlato("Almuerzo") }
-        binding.cardDetalleAlmuerzo.setOnClickListener { mostrarDialogoSeleccionarPlato("Almuerzo") }
-        binding.btnVerDetalleAlmuerzo.setOnClickListener { platoActualAlmuerzo?.let { mostrarModalDetalle(it) } }
-
-        binding.btnProgramarMerienda.setOnClickListener { mostrarDialogoSeleccionarPlato("Merienda") }
-        binding.cardDetalleMerienda.setOnClickListener { mostrarDialogoSeleccionarPlato("Merienda") }
-        binding.btnVerDetalleMerienda.setOnClickListener { platoActualMerienda?.let { mostrarModalDetalle(it) } }
-
-        // Botón amarillo de asistencia del día -> abre AsistenciaJefaActivity para la fecha seleccionada
+        // Clic en la asistencia del día abre el desglose por grados (Imagen 2)
         binding.cardAsistenciaDia.setOnClickListener {
             val fechaClave = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(diaSeleccionado.time)
-            val intent = Intent(this, AsistenciaJefaActivity::class.java).apply {
-                putExtra("fecha_seleccionada", fechaClave)
-            }
-            startActivity(intent)
+            mostrarModalAsistenciaPorGrados(fechaClave)
         }
     }
 
@@ -446,10 +444,8 @@ class MenuDelDiaMesActivity : AppCompatActivity() {
             }
             val total = prim + sec
             if (total > 0) {
-                binding.txtTotalAsistenciaDia.text = "Editar"
-                binding.txtDetalleGradosAsistenciaDia.text = "$total niños • Prim: $prim • Sec: $sec"
+                binding.txtDetalleGradosAsistenciaDia.text = "Total: $total niños"
             } else {
-                binding.txtTotalAsistenciaDia.text = "Registrar"
                 binding.txtDetalleGradosAsistenciaDia.text = "Sin registro de asistencia"
             }
         } else {
@@ -460,18 +456,15 @@ class MenuDelDiaMesActivity : AppCompatActivity() {
             val s = if (totFecha > 0) sFecha else 0
             val tot = p + s
             if (tot > 0) {
-                binding.txtTotalAsistenciaDia.text = "Editar"
-                binding.txtDetalleGradosAsistenciaDia.text = "$tot niños • Prim: $p • Sec: $s"
+                binding.txtDetalleGradosAsistenciaDia.text = "Total: $tot niños"
             } else {
                 val fechaHoy = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(java.util.Date())
                 val ninosMenu = if (fechaClave < fechaHoy) {
                     sessionManager.getNinosPresentesMenuDia(this, fechaClave)
                 } else 0
                 if (ninosMenu > 0) {
-                    binding.txtTotalAsistenciaDia.text = "Editar"
-                    binding.txtDetalleGradosAsistenciaDia.text = "$ninosMenu niños • Registrado en menú"
+                    binding.txtDetalleGradosAsistenciaDia.text = "Total: $ninosMenu niños"
                 } else {
-                    binding.txtTotalAsistenciaDia.text = "Registrar"
                     binding.txtDetalleGradosAsistenciaDia.text = "Sin registro de asistencia"
                 }
             }
@@ -753,11 +746,14 @@ class MenuDelDiaMesActivity : AppCompatActivity() {
                     }
                     val numMenu = (indiceSemana * 5) + diaIndice + 1
 
+                    val seccionesActivas = SedeContratoManager.obtenerSeccionesActivas(this@MenuDelDiaMesActivity)
                     listOf(
                         Triple("Desayuno", 1, 1),
                         Triple("Almuerzo", 2, 5),
                         Triple("Merienda", 3, 5)
-                    ).forEach { (serv, idSec, idJor) ->
+                    ).filter { (serv, _, _) ->
+                        seccionesActivas.isEmpty() || seccionesActivas.contains(serv)
+                    }.forEach { (serv, idSec, idJor) ->
                         val plato = sessionManager.getPlatoDiaServicio(this@MenuDelDiaMesActivity, fClave, serv)
                         val idPlato = sessionManager.getPlatoDiaServicioId(this@MenuDelDiaMesActivity, fClave, serv)
                         if (!plato.isNullOrBlank()) {
@@ -975,6 +971,187 @@ class MenuDelDiaMesActivity : AppCompatActivity() {
             mostrarDialogoSeleccionarPlato(detalle.seccion)
         }
 
+        dialog.show()
+    }
+
+    private fun mostrarModalMenuHistorial(detalle: DetallePlatoDia) {
+        val dialogBinding = com.example.movilmanupuladora.databinding.DialogHistorialMenuDetalleBinding.inflate(layoutInflater)
+
+        dialogBinding.txtNombrePlatoHistorialModal.text = detalle.nombre
+        com.example.movilmanupuladora.utils.ImageLoaderUtil.cargarImagen(
+            dialogBinding.imgPlatoHistorialModal,
+            sessionManager.getPlatoImagenUrlCache(this, detalle.nombre),
+            detalle.imagen
+        )
+
+        val platoApi = platosCatalogoPae.firstOrNull {
+            it.nombrePlato?.trim().equals(detalle.nombre.trim(), ignoreCase = true)
+        }
+        val componentesTexto = platoApi?.componente?.takeIf { it.isNotBlank() } ?: detalle.componente
+        dialogBinding.txtComponentesHistorialModal.text = componentesTexto
+
+        val pasosTexto = construirPasosPreparacionHistorial(detalle.nombre, componentesTexto)
+        dialogBinding.txtPasosHistorialModal.text = pasosTexto
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setView(dialogBinding.root)
+            .create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        dialogBinding.btnCerrarMenuHistorialModal.setOnClickListener {
+            dialog.dismiss()
+        }
+        dialog.show()
+    }
+
+    private fun construirPasosPreparacionHistorial(nombrePlato: String, componentes: String): String {
+        val partes = componentes
+            .split(",", " y ", "\n", "•")
+            .map { it.trim().replaceFirstChar { c -> c.uppercase() } }
+            .filter { it.isNotBlank() }
+        if (partes.isEmpty()) {
+            return "1. $nombrePlato: Preparar y porcionar según gramaje PAE e inocuidad alimentaria."
+        }
+        return partes.mapIndexed { idx, parte ->
+            "${idx + 1}. $parte: Preparar y porcionar según gramaje PAE e inocuidad alimentaria."
+        }.joinToString("\n")
+    }
+
+    private fun mostrarModalAsistenciaPorGrados(fechaClave: String) {
+        val dialogBinding = com.example.movilmanupuladora.databinding.DialogHistorialAsistenciaGradosBinding.inflate(layoutInflater)
+
+        val detalleMapa = AsistenciaManager.obtenerDetalleGradosFecha(this, fechaClave).toMutableMap()
+
+        // Complementar con registros del backend (/api/asistencia-diaria/) para esta fecha
+        val userIdActual = sessionManager.getUserId()
+        val registrosFecha = asistenciasBackend
+            .filter { it.fecha.trim().startsWith(fechaClave) }
+            .let { lista ->
+                if (userIdActual > 0) {
+                    val propios = lista.filter { (it.idUsuarioManipuladora ?: it.usuarioManipuladora) == userIdActual }
+                    propios.ifEmpty { lista }
+                } else lista
+            }
+
+        val idGradoAKey = mapOf(
+            20 to "jar", 15 to "p1", 9 to "p2", 19 to "p3", 16 to "p4", 13 to "p5",
+            11 to "s6", 21 to "s7", 22 to "s8", 23 to "s9", 24 to "s10", 25 to "s11"
+        )
+        for (reg in registrosFecha) {
+            val key = idGradoAKey[reg.obtenerIdGradoReal()] ?: continue
+            val actual = detalleMapa[key]?.toIntOrNull() ?: 0
+            if (actual == 0 && reg.ninosPresentes > 0) {
+                detalleMapa[key] = reg.ninosPresentes.toString()
+            }
+        }
+
+        val gradosLista = listOf(
+            Triple("jar", "Jar", "Preescolar"),
+            Triple("p1", "1°", "Primero"),
+            Triple("p2", "2°", "Segundo"),
+            Triple("p3", "3°", "Tercero"),
+            Triple("p4", "4°", "Cuarto"),
+            Triple("p5", "5°", "Quinto"),
+            Triple("s6", "6°", "Sexto"),
+            Triple("s7", "7°", "Séptimo"),
+            Triple("s8", "8°", "Octavo"),
+            Triple("s9", "9°", "Noveno"),
+            Triple("s10", "10°", "Décimo"),
+            Triple("s11", "11°", "Once")
+        )
+
+        val filasActivas = gradosLista.mapNotNull { (clave, badge, nombre) ->
+            val cant = detalleMapa[clave]?.toIntOrNull() ?: 0
+            if (cant > 0) Triple(badge, nombre, cant) else null
+        }
+
+        val totalCalculado = filasActivas.sumOf { it.third }
+        val totalMostrar = if (totalCalculado > 0) {
+            totalCalculado
+        } else {
+            AsistenciaManager.obtenerTotalFecha(this, fechaClave)
+        }
+
+        dialogBinding.txtTotalAsistenciaHistorialModal.text = totalMostrar.toString()
+        dialogBinding.contenedorGradosHistorialModal.removeAllViews()
+
+        if (filasActivas.isEmpty()) {
+            dialogBinding.txtSinAsistenciaHistorialModal.visibility = View.VISIBLE
+        } else {
+            dialogBinding.txtSinAsistenciaHistorialModal.visibility = View.GONE
+            val density = resources.displayMetrics.density
+            filasActivas.forEachIndexed { index, (badge, nombre, cant) ->
+                val fila = LinearLayout(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, (8 * density).toInt(), 0, (8 * density).toInt())
+                }
+
+                val tvBadge = TextView(this).apply {
+                    val w = (32 * density).toInt()
+                    val h = (26 * density).toInt()
+                    layoutParams = LinearLayout.LayoutParams(w, h)
+                    gravity = Gravity.CENTER
+                    text = badge
+                    textSize = 11.5f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.parseColor("#92400E"))
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 8 * density
+                        setColor(Color.parseColor("#FEF3C7"))
+                    }
+                }
+
+                val tvNombre = TextView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginStart = (12 * density).toInt()
+                    }
+                    text = nombre
+                    textSize = 13.5f
+                    setTextColor(Color.parseColor("#1E293B"))
+                }
+
+                val tvCant = TextView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                    text = cant.toString()
+                    textSize = 13.5f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.parseColor("#1E293B"))
+                }
+
+                fila.addView(tvBadge)
+                fila.addView(tvNombre)
+                fila.addView(tvCant)
+                dialogBinding.contenedorGradosHistorialModal.addView(fila)
+
+                if (index < filasActivas.lastIndex) {
+                    val divisor = View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            (1 * density).toInt().coerceAtLeast(1)
+                        )
+                        setBackgroundColor(Color.parseColor("#F1F5F9"))
+                    }
+                    dialogBinding.contenedorGradosHistorialModal.addView(divisor)
+                }
+            }
+        }
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setView(dialogBinding.root)
+            .create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        dialogBinding.btnCerrarAsistenciaHistorialModal.setOnClickListener {
+            dialog.dismiss()
+        }
         dialog.show()
     }
 

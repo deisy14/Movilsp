@@ -225,6 +225,13 @@ object NavigationHelper {
         lifecycleScope: LifecycleCoroutineScope? = null,
         onNotificationClick: (() -> Unit)? = null
     ) {
+        val verdeManipuladora = android.graphics.Color.parseColor("#2B5424")
+        @Suppress("DEPRECATION")
+        activity.window.statusBarColor = verdeManipuladora
+        androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView)?.apply {
+            isAppearanceLightStatusBars = false
+        }
+
         val sessionMgr = SessionManager(activity)
         val nombreUser = sessionMgr.getUserName() ?: "Manipuladora"
         val sedeNombre = sessionMgr.getUbicacionCompleta()

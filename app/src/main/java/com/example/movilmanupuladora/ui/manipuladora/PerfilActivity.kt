@@ -59,6 +59,7 @@ class PerfilActivity : AppCompatActivity() {
         // ==========================================
 
         cargarDatosUsuario()
+        cargarTurnoAsignadoDesdeBackend()
 
         lifecycleScope.launch {
             try {
@@ -179,12 +180,94 @@ class PerfilActivity : AppCompatActivity() {
             partes.firstOrNull()?.take(2)?.uppercase() ?: "PAE"
         }
         findViewById<android.widget.TextView>(R.id.txtInicialesAvatar)?.text = iniciales
-        val raciones = com.example.movilmanupuladora.ui.manipuladora_Jefe.AsistenciaManager.obtenerManana(this)
-        val sede = sessionManager.getSedeNombre()?.takeIf { it.isNotBlank() } ?: "Sede asignada"
-        findViewById<android.widget.TextView>(R.id.txtHorarioTurno)?.text = if (raciones > 0) {
-            "$sede · $raciones raciones hoy"
-        } else {
-            "$sede · Jornada activa"
+        val txtTurno = findViewById<android.widget.TextView>(R.id.txtHorarioTurno)
+        txtTurno?.text = "Consultando turnos..."
+    }
+
+    override fun onResume() {
+        super.onResume()
+        cargarTurnoAsignadoDesdeBackend()
+    }
+
+    private fun cargarTurnoAsignadoDesdeBackend() {
+        val txtTurno = findViewById<android.widget.TextView>(R.id.txtHorarioTurno) ?: return
+        lifecycleScope.launch {
+            try {
+                sessionManager.fetchAuthToken()
+                val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.example.movilmanupuladora.data.api.RetrofitClient.apiService.obtenerTurnos()
+                }
+                if (!res.isSuccessful || res.body() == null) {
+                    txtTurno.text = "No tienes turno asignado"
+                    return@launch
+                }
+
+                val miUserId = sessionManager.getUserId()
+                val miSedeId = sessionManager.getSedeId()
+                val turnos = res.body()!!
+                    .filter { (it.nombreTurno ?: it.nombre ?: "").startsWith("PAE_TURNO:") }
+
+                var turnoEncontrado: com.example.movilmanupuladora.data.model.Turno? = null
+                for (t in turnos.sortedByDescending { it.obtenerIdReal() ?: 0 }) {
+                    val obs = t.observaciones.orEmpty()
+                    val uid = Regex("UID:(-?\\d+)").find(obs)?.groupValues?.get(1)?.toIntOrNull()
+                    val sedeT = Regex("SEDE:(-?\\d+)").find(obs)?.groupValues?.get(1)?.toIntOrNull() ?: -1
+
+                    val coincideUsuario = (miUserId > 0 && uid == miUserId)
+                    val coincideSedeGlobal = (uid == -1 && (miSedeId <= 0 || sedeT <= 0 || sedeT == miSedeId))
+                    if (coincideUsuario || coincideSedeGlobal) {
+                        turnoEncontrado = t
+                        break
+                    }
+                }
+
+                if (turnoEncontrado == null) {
+                    txtTurno.text = "No tienes turno asignado"
+                    return@launch
+                }
+
+                val obs = turnoEncontrado.observaciones.orEmpty()
+                val fechasRaw = Regex("FECHAS:([^|]+)").find(obs)?.groupValues?.get(1)?.trim().orEmpty()
+                val horasRaw = Regex("HORAS:([^|]+)").find(obs)?.groupValues?.get(1)?.trim().orEmpty()
+                val jornada = Regex("JORNADA:([^|]+)").find(obs)?.groupValues?.get(1)?.trim().orEmpty()
+
+                val partesFecha = fechasRaw.split("/")
+                val fIni = formatearFechaCortaTurno(partesFecha.getOrNull(0).orEmpty())
+                val fFin = formatearFechaCortaTurno(partesFecha.getOrNull(1).orEmpty())
+
+                val partesHora = horasRaw.split("/")
+                val hIni = (partesHora.getOrNull(0)?.takeIf { it.isNotBlank() } ?: turnoEncontrado.horaInicio.orEmpty()).take(5)
+                val hFin = (partesHora.getOrNull(1)?.takeIf { it.isNotBlank() } ?: turnoEncontrado.horaFin.orEmpty()).take(5)
+
+                val lineaFecha = if (fIni.isNotBlank() && fFin.isNotBlank()) {
+                    "Del $fIni al $fFin"
+                } else {
+                    "Fecha por confirmar"
+                }
+                val lineaHora = if (hIni.isNotBlank() && hFin.isNotBlank()) {
+                    "De $hIni a $hFin"
+                } else {
+                    "Horario por confirmar"
+                }
+                val extraJornada = if (jornada.isNotBlank()) " · Jornada $jornada" else ""
+
+                txtTurno.text = "$lineaFecha\n$lineaHora$extraJornada"
+            } catch (_: Exception) {
+                txtTurno.text = "No tienes turno asignado"
+            }
+        }
+    }
+
+    private fun formatearFechaCortaTurno(iso: String): String {
+        val limpia = iso.trim().take(10)
+        if (limpia.isBlank()) return ""
+        return try {
+            val inFmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+            val outFmt = java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.forLanguageTag("es-CO"))
+            val d = inFmt.parse(limpia) ?: return limpia
+            outFmt.format(d)
+        } catch (_: Exception) {
+            limpia
         }
     }
 
@@ -242,6 +325,7 @@ class PerfilActivity : AppCompatActivity() {
                 ).show()
 
                 cargarDatosUsuario()
+        cargarTurnoAsignadoDesdeBackend()
                 dialog.dismiss()
             }
 

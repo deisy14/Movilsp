@@ -530,7 +530,7 @@ class InicioJefaActivity : AppCompatActivity() {
         )
 
         val seccionesActivas = SedeContratoManager.obtenerSeccionesActivas(this)
-        val serviciosEvaluar = if (seccionesActivas.isNotEmpty()) seccionesActivas else setOf("Desayuno", "Almuerzo", "Merienda")
+        val serviciosEvaluar = if (seccionesActivas.isNotEmpty()) seccionesActivas else setOf("Desayuno", "Almuerzo")
         val hayAlgunMenuProgramado = serviciosEvaluar.any { serv ->
             val p = sessionManager.getPlatoDiaServicio(this, fechaClave, serv)
             val est = sessionManager.getEstadoMenuDiaServicio(this, fechaClave, serv)
