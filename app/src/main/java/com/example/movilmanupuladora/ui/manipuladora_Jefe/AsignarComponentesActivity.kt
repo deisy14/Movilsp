@@ -114,7 +114,7 @@ class AsignarComponentesActivity : AppCompatActivity() {
                 val sedeNombre = sessionManager.getSedeNombre()
                 coroutineScope {
                     val t1 = async { runCatching { SedeContratoManager.sincronizarSeccionesContrato(this@AsignarComponentesActivity, idSede ?: 0) } }
-                    val t2 = async { runCatching { PreparacionSyncManager.sincronizarDesdeBackend(this@AsignarComponentesActivity) } }
+                    val t2 = async { runCatching { PreparacionSyncManager.sincronizarDesdeBackend(this@AsignarComponentesActivity, forzar = true) } }
                     val t3 = async { runCatching { ManipuladorasManager.cargarDesdeBackend(this@AsignarComponentesActivity, idSede, sedeNombre) } }
                     awaitAll(t1, t2, t3)
                 }
@@ -132,6 +132,15 @@ class AsignarComponentesActivity : AppCompatActivity() {
         HeaderJefaHelper.actualizarBadge(this, binding.headerComponentes.root)
         aplicarSeccionesPermitidasContrato()
         cambiarServicio(servicioActual)
+        lifecycleScope.launch {
+            runCatching {
+                PreparacionSyncManager.sincronizarDesdeBackend(this@AsignarComponentesActivity, forzar = true)
+            }
+            if (!isFinishing && !isDestroyed) {
+                cargarAsignacionesGuardadas()
+                actualizarVistaServicio()
+            }
+        }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -418,10 +427,13 @@ class AsignarComponentesActivity : AppCompatActivity() {
             }
 
             val cocineraAsignada = mapaServicio[comp]
-            val estadoComp = if (cocineraAsignada != null) {
+            val estadoCompLocal = if (cocineraAsignada != null) {
                 PreparacionEstadoManager.obtenerEstado(this, cocineraAsignada.nombre, comp, cocineraAsignada.correo)
             } else ""
-            val componenteFinalizado = estadoComp.contains("final", true) || estadoComp.contains("complet", true)
+            val estadoCompEquipo = PreparacionSyncManager.obtenerEstadoComponenteEnEquipo(servicioActual, comp).orEmpty()
+            val componenteFinalizado =
+                estadoCompLocal.contains("final", true) || estadoCompLocal.contains("complet", true) ||
+                estadoCompEquipo.contains("final", true) || estadoCompEquipo.contains("complet", true)
 
             if (cocineraAsignada != null) {
                 asignadosCount++
@@ -647,13 +659,23 @@ class AsignarComponentesActivity : AppCompatActivity() {
                 jEditor.putString("comp_$primerNombre", comp)
             }
 
+            val estLocal = PreparacionEstadoManager.obtenerEstado(this, cocinera.nombre, comp, cocinera.correo)
+            val estEquipo = PreparacionSyncManager.obtenerEstadoComponenteEnEquipo(servicioActual, comp).orEmpty()
+            val estExistente = when {
+                estEquipo.contains("final", true) || estEquipo.contains("complet", true) -> estEquipo
+                estLocal.contains("final", true) || estLocal.contains("complet", true) -> estLocal
+                estEquipo.contains("proceso", true) -> estEquipo
+                estLocal.contains("proceso", true) -> estLocal
+                else -> "Asignada"
+            }
+
             asignacionesList.add(
                 PreparacionSyncManager.AsignacionItem(
                     idUsuario = cocinera.idUsuario,
                     nombre = cocinera.nombre,
                     correo = cocinera.correo,
                     componente = comp,
-                    estado = "Asignada"
+                    estado = estExistente
                 )
             )
         }

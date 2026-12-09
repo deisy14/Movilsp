@@ -2109,6 +2109,22 @@ object PreparacionSyncManager {
     }
 
     /**
+     * Busca el estado más reciente de un componente en el equipo sincronizado de la sede,
+     * tolerando truncamientos de nombre en Turno.nombre_turno.
+     */
+    fun obtenerEstadoComponenteEnEquipo(servicio: String, componente: String): String? {
+        val compNorm = normalizar(componente)
+        if (compNorm.isBlank()) return null
+        val pref = compNorm.take(12)
+        return ultimoEquipoSyncSede.firstOrNull { item ->
+            if (!item.servicio.equals(servicio, ignoreCase = true)) return@firstOrNull false
+            val itemNorm = normalizar(item.componente)
+            itemNorm == compNorm ||
+                (pref.length >= 4 && (itemNorm.startsWith(pref) || compNorm.startsWith(itemNorm.take(12))))
+        }?.estado
+    }
+
+    /**
      * Indica si TODOS los componentes asignados del equipo para un servicio están finalizados.
      * Evita marcar el plato completo como "Finalizado ✓" cuando solo una manipuladora terminó su parte.
      */
